@@ -1,0 +1,4 @@
+interface:
+  display_name: "手机和电脑双端提问"
+  short_description: "用 Codex 原生问答和手机收取普通问题的答复"
+  default_prompt: "用 $codex-deck-ask 把本轮需要我回答的选项和文字问题同时发到手机和电脑。"

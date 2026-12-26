@@ -1,0 +1,11 @@
+<resources>
+  <color name="deck_background">#0b1016</color>
+  <!-- Immersive bars are handled by Main. FLAG_FULLSCREEN suppresses adjustResize. -->
+  <style name="DeckBase" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/deck_background</item>
+    <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    <item name="android:statusBarColor">@color/deck_background</item>
+    <item name="android:navigationBarColor">@color/deck_background</item>
+  </style>
+  <style name="Deck" parent="DeckBase"/>
+</resources>

@@ -1,0 +1,6 @@
+<resources>
+  <style name="Deck" parent="DeckBase">
+    <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    <item name="android:navigationBarDividerColor">@color/deck_background</item>
+  </style>
+</resources>

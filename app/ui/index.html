@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>Agent Deck · 会话台</title>
+  <link rel="stylesheet" href="deck.css">
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4zm5 10q2 3 4 0"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4l13 8-13 8Z"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M4 6.8A9.2 9.2 0 1 1 3 15M3 3v5h5m4-1v5l3 2"/></symbol>
+  <symbol id="tickCircle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.6 12 2.9 3 5.8-6"/></symbol>
+  <symbol id="compose" viewBox="0 0 24 24"><path d="m15 5 4 4M5 14 16 3q1-1 2 0l3 3q1 1 0 2L10 19l-6 1Z"/></symbol>
+  <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+  <symbol id="batteryIcon" viewBox="0 0 24 24"><rect x="2" y="6" width="17" height="12" rx="3"/><path d="M22 10v4M6 10v4m4-4v4m4-4v4"/></symbol>
+  <symbol id="pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+  <symbol id="thermal" viewBox="0 0 24 24"><path d="M9 13.6V5a3 3 0 0 1 6 0v8.6a4.7 4.7 0 1 1-6 0Zm3-5V18m6-13h2m-2 4h2"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="M13.7 2 4.8 13.2h6.4l-.9 8.8 8.9-11.2h-6.4Z"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M8 4h8v7l3 4H5l3-4zm4 11v6M6 4h12"/></symbol>
+  <symbol id="leaveIcon" viewBox="0 0 24 24"><path d="M11 3H4v18h7M10 12h11m-5-5 5 5-5 5"/></symbol>
+</svg>
+<main id="home" class="screen framed" aria-label="会话台">
+  <header>
+    <div class="row brand">
+      <div id="logo"><svg id="pinMark" aria-hidden="true"><use xlink:href="#pin"/></svg><svg id="terminalMark" viewBox="0 0 32 32"><path d="M5 9l8 7-8 7m11-1h10"/></svg></div>
+      <b>Agent Deck</b><span id="link">连接中</span>
+    </div>
+    <time id="clock"></time>
+    <div class="row tools">
+      <button id="pending" hidden><svg><use xlink:href="#bell"/></svg><span></span></button>
+      <span id="counts"></span>
+      <button id="historyBtn" aria-label="最近完成" hidden><svg aria-hidden="true"><use xlink:href="#history"/></svg><span id="historyBadge" aria-hidden="true">0</span></button>
+      <button id="powerStatus" aria-label="查看手机电池健康" hidden>
+        <span id="cellCase" aria-hidden="true">
+          <span id="cellFill"></span>
+          <svg id="cellFlash"><use xlink:href="#bolt"/></svg>
+          <svg id="cellFull"><use xlink:href="#check"/></svg>
+          <svg id="cellPlug" viewBox="0 0 24 24"><path d="M8 2v5m8-5v5M5 7h14m-13 0v4a6 6 0 0 0 12 0V7m-6 10v5"/></svg>
+          <span id="cellLow">!</span><span id="phonePercent">—</span>
+        </span>
+      </button>
+      <button id="setup" aria-label="设置"><svg viewBox="0 0 24 24"><path d="M3 7h9m4 0h5M3 17h4m4 0h10"/><circle cx="14" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg></button>
+    </div>
+  </header>
+  <div id="viewport" aria-label="会话分页">
+    <div id="cards"></div>
+    <div id="empty"><svg viewBox="0 0 48 48"><rect x="3" y="6" width="42" height="30" rx="6"/><path d="M16 43h16M24 36v7M13 16l5 5-5 5m11 0h9"/></svg><b>正在连接电脑</b><span></span></div>
+  </div>
+  <footer>
+    <div id="metrics" role="list" aria-label="各台电脑的 CPU 和内存占用率"></div>
+    <div id="pager" class="row" hidden>
+      <button id="prev" class="nav" aria-label="上一页" disabled><svg><use xlink:href="#left"/></svg></button>
+      <span id="page" class="index" aria-live="polite">1 / 1</span>
+      <button id="next" class="nav" aria-label="下一页" disabled><svg><use xlink:href="#right"/></svg></button>
+    </div>
+  </footer>
+</main>
+<section class="screen framed" id="settings" hidden aria-labelledby="settingsTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="settingsTitle">设置</h1><div class="push"></div><span class="muted">Agent Deck　0.16.1</span></header>
+  <div class="columns">
+    <div class="info">
+      <div class="row"><svg><use xlink:href="#monitor"/></svg><h2 id="connection"></h2></div>
+      <span class="muted" id="address"></span>
+      <div id="trust"></div>
+      <div id="themePicker" class="row" role="group" aria-label="主题">
+        <span>主题</span>
+        <button data-skin="mint" aria-pressed="true"><span></span>薄荷</button>
+        <button data-skin="indigo" aria-pressed="false"><span></span>靛蓝</button>
+        <button data-skin="amber" aria-pressed="false"><span></span>琥珀</button>
+        <button data-skin="cloud" aria-pressed="false"><span></span>云白</button>
+        <button data-skin="black" aria-pressed="false"><span></span>暗黑</button>
+      </div>
+      <button id="scope" role="switch" aria-checked="true"><span>仅显示运行中和待处理</span><div class="push"></div><span class="switch"></span></button>
+    </div>
+    <div class="menu" id="phoneMenu">
+      <button id="openSound"><svg><use xlink:href="#bell"/></svg>审批与提问<span id="toneLabel" class="suffix">系统默认</span><svg><use xlink:href="#right"/></svg></button>
+      <button id="openFinish"><svg><use xlink:href="#tickCircle"/></svg>任务完成提醒<span id="finishLabel" class="suffix">系统默认</span><svg><use xlink:href="#right"/></svg></button>
+      <button id="openPair"><svg><use xlink:href="#monitor"/></svg>管理电脑<span id="pcCount" class="suffix"></span><svg><use xlink:href="#right"/></svg></button>
+      <button id="openBattery" hidden><svg><use xlink:href="#batteryIcon"/></svg>电池健康<span id="healthLabel" class="suffix">未提供</span><svg><use xlink:href="#right"/></svg></button>
+      <div class="deviceActions">
+        <button id="pinApp" aria-pressed="false"><svg><use xlink:href="#pin"/></svg><span id="pinLabel">固定应用</span></button>
+        <button id="exitApp"><svg><use xlink:href="#leaveIcon"/></svg>验证并退出</button>
+      </div>
+    </div>
+    <div id="preview" class="info" hidden><h2>本机预览</h2><p>本页面只显示会话状态。请在配对手机上处理审批或设置铃声。</p></div>
+  </div>
+</section>
+<section class="screen framed" id="battery" hidden aria-labelledby="batteryTitle">
+  <header>
+    <button class="back"><svg><use xlink:href="#left"/></svg><span id="powerBack">返回</span></button>
+    <h1 id="batteryTitle">电池健康</h1><div class="push"></div><span class="muted">手机本机</span>
+  </header>
+  <div class="columns batteryColumns">
+    <div class="healthPanel">
+      <div class="row healthHeading"><svg><use xlink:href="#pulse"/></svg>系统健康状态</div>
+      <h2 id="batteryCondition">未提供</h2>
+      <button class="healthNote" id="estimateOpen">
+        <span class="row"><b>容量健康度</b><span class="push"></span><span class="capBadge" id="capBadge">去估算</span><svg aria-hidden="true"><use xlink:href="#right"/></svg></span>
+        <span class="capSummary" id="capSummary">自动测量，或输入实测数据。</span>
+      </button>
+    </div>
+    <div class="powerReadings">
+      <div class="levelPanel">
+        <div class="row"><span>当前电量</span><div class="push"></div><span id="powerMode">未提供</span></div>
+        <div class="row powerLine"><strong id="powerLevel">—</strong><div id="powerTrack" aria-hidden="true"><div></div></div></div>
+      </div>
+      <div class="electricPanel">
+        <div><div class="row"><svg><use xlink:href="#thermal"/></svg>电池温度</div><strong id="powerTemp">—</strong></div>
+        <div><div class="row"><svg><use xlink:href="#bolt"/></svg>电池电压</div><strong id="powerVolts">—</strong></div>
+        <div id="cyclesBox" hidden><div class="row"><svg><use xlink:href="#history"/></svg>循环次数</div><strong id="powerCycles">—</strong></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="screen framed meterPage" id="estimate" hidden aria-labelledby="estTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>电池健康</button><h1 id="estTitle">容量估算</h1><div class="push"></div>
+    <button id="designEdit">设计容量 <strong id="capDesign">未设置</strong><svg aria-hidden="true"><use xlink:href="#compose"/></svg></button>
+    <button id="restartMeter"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.1 5.4M4 5v7h7"/></svg>重新测量</button>
+  </header>
+  <div class="columns estimateSplit">
+    <div class="capHero">
+      <div class="row capHeadline"><svg aria-hidden="true"><use xlink:href="#pulse"/></svg><span>估算健康度</span><div class="push"></div><small id="estimateKind"></small></div>
+      <div class="estimateValue" aria-live="polite"><strong id="estimatePct">—</strong><div id="estFull"></div></div>
+      <p id="estDetail"></p>
+    </div>
+    <div class="modeControl">
+      <div id="meterTabs" role="group" aria-label="选择估算方式">
+        <button id="tabAuto" aria-pressed="true">自动测量</button>
+        <button id="tabManual" aria-pressed="false">自定义</button>
+      </div>
+      <div id="autoPane">
+        <div id="progressStats">
+          <div class="row"><b id="measureStatus"></b><div class="push"></div><span id="measureCount"></span></div>
+          <div id="pointsTrack" aria-hidden="true"><div></div></div>
+          <div class="row"><span id="measureRange"></span><div class="push"></div><span id="measureNet"></span></div>
+        </div>
+        <div class="row sampleActions">
+          <button id="openLog"><svg><use xlink:href="#history"/></svg><span>记录</span></button>
+          <button id="autoSwitch">暂停测量</button>
+        </div>
+      </div>
+      <div id="customPane" hidden>
+        <button id="manualFull"><div><b>已知满充容量</b><small>输入实测的满充容量</small></div><svg><use xlink:href="#right"/></svg></button>
+        <button id="manualSegment"><div><b>按充电区间计算</b><small>输入起止电量和电池净充入量</small></div><svg><use xlink:href="#right"/></svg></button>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="screen framed meterPage" id="meteredit" hidden aria-labelledby="entryTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>取消</button><h1 id="entryTitle">设计容量</h1><div class="push"></div>
+    <button class="primary" id="entrySave">保存</button></header>
+  <div class="columns estimateSplit">
+    <div class="entryInputs">
+      <div id="fieldGroup">
+        <button id="capField0"><span></span><strong></strong><small></small></button>
+        <button id="capField1"><span></span><strong></strong><small></small></button>
+        <button id="capField2"><span></span><strong></strong><small></small></button>
+      </div>
+      <p id="entryHelp"></p>
+      <div id="entryResult" role="status"></div>
+    </div>
+    <div id="capKeys" role="group" aria-label="数字键盘">
+      <button>1</button><button>2</button><button>3</button>
+      <button>4</button><button>5</button><button>6</button>
+      <button>7</button><button>8</button><button>9</button>
+      <button id="nextField">清空</button><button>0</button><button id="eraseField">退格</button>
+    </div>
+  </div>
+</section>
+<section class="screen framed meterPage" id="meterlog" hidden aria-labelledby="historyTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="historyTitle">充电记录</h1><div class="push"></div><button id="clearLog">清除数据</button></header>
+  <div class="logPane">
+    <div class="logGrid capLabels"><span>测量日期</span><span>充电区间</span><span>净充入量</span><span>折算满充</span><span>估算健康度</span></div>
+    <div id="capRows"></div>
+    <div id="logEmpty" hidden>尚无符合条件的自动测量记录</div>
+    <p>保留最近 5 段充电记录，默认显示最新一次有效估算。手动数据单独保存。</p>
+  </div>
+</section>
+<section class="screen framed meterPage" id="meterclear" hidden aria-labelledby="capClearTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="capClearTitle">清除估算数据</h1></header>
+  <div class="center info">
+    <h2 id="clearHeading">清除本机的电池估算数据？</h2>
+    <p id="clearHelp">将移除自动测量记录和手动输入的容量，取消本段采样。设计容量、电脑配对和其他设置都会保留。</p>
+    <div class="row"><button class="back">取消</button><div class="push"></div><button id="resetMeter">确认清除</button></div>
+  </div>
+</section>
+
+<section class="screen framed" id="sound" hidden aria-labelledby="soundTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>设置</button><h1 id="soundTitle">审批与提问</h1><div class="push"></div><span id="toneName" class="suffix"></span><button id="listen"><svg><use xlink:href="#play"/></svg><span>试听</span></button></header>
+  <div class="columns tones">
+    <div id="toneControls">
+      <div class="toneHead"><h2 id="modeHeading">提醒方式</h2></div>
+      <div id="toneMenu" class="menu" role="group" aria-labelledby="modeHeading">
+        <button data-mode="both">铃声和振动<svg><use xlink:href="#check"/></svg></button>
+        <button data-mode="sound">仅铃声<svg><use xlink:href="#check"/></svg></button>
+        <button data-mode="vibrate">仅振动<svg><use xlink:href="#check"/></svg></button>
+        <button data-mode="off" hidden>关闭提醒<svg><use xlink:href="#check"/></svg></button>
+      </div>
+      <div class="volume">
+        <label for="volume">提醒音量<output for="volume" id="volumeValue">100%</output></label>
+        <input type="range" id="volume" min="0" max="100" value="100" step="1" aria-label="提醒音量">
+      </div>
+    </div>
+    <div id="toneList">
+      <div class="toneHead"><h2 id="listHeading">选择铃声<span id="toneCount"></span></h2>
+        <button id="chooseFile" aria-label="选择本地音频">＋ 本地音频</button>
+      </div>
+      <div id="toneScroll" tabindex="0" role="group" aria-labelledby="listHeading">
+        <div id="sounds"></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="screen framed" id="computers" hidden aria-labelledby="computersTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>设置</button><h1 id="computersTitle">管理电脑</h1><div class="push"></div><span class="muted">同一局域网</span><button id="addPC" class="primary">＋ 添加电脑</button></header>
+  <div id="pcList" class="scrollList"></div>
+</section>
+<section class="screen framed" id="manage" hidden aria-labelledby="manageTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>电脑</button><h1 id="manageTitle">电脑详情</h1><div class="push"></div><span id="pcStatus" class="muted"></span><button id="viewLink" hidden><svg><use xlink:href="#pulse"/></svg>连接日志</button></header>
+  <div class="center info">
+    <h2 id="pcName"></h2><p id="pcInfo"></p>
+    <div class="row"><input id="nickname" maxlength="24" placeholder="给电脑起一个简短名称" aria-label="电脑名称" autocomplete="off" enterkeyhint="done"><button id="rename" class="primary">保存名称</button></div>
+    <div class="row manageBtns"><button id="removePC">移除电脑</button><div class="push"></div><button id="rePair">重新配对</button></div>
+  </div>
+</section>
+<section class="screen framed" id="linklog" hidden aria-labelledby="logTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>电脑</button><h1 id="logTitle">连接日志</h1>
+    <span id="logPC" class="muted"></span><div class="push"></div><button id="logRefresh">刷新</button></header>
+  <div class="row" id="logSummary"><b id="logStatus"></b><span id="logLast"></span><div class="push"></div><span id="logCount"></span></div>
+  <div class="scrollList" id="linkRows" role="list" aria-label="此电脑的连接事件"></div>
+</section>
+<section class="screen framed" id="forget" hidden>
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1>移除电脑</h1></header>
+  <div class="center info"><h2 id="forgetName"></h2><p>移除后，这台手机将停止接收该电脑的消息。所有 Codex 会话会保留在电脑上。</p>
+    <div class="row"><button class="back">取消</button><div class="push"></div><button id="removeNow">确认移除</button></div>
+  </div>
+</section>
+<section class="screen framed" id="pair" hidden aria-labelledby="pairTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="pairTitle">添加电脑</h1><div class="push"></div><span class="muted">仅限局域网</span></header>
+  <form id="pairForm" class="center">
+    <p id="pairNote"></p>
+    <div id="verification" hidden><code id="fingerprint"></code></div>
+    <div class="row" id="pairFields">
+      <label>电脑地址<input id="ip" name="host" type="text" autocomplete="off" autocapitalize="off" placeholder="192.168.x.x" maxlength="15" spellcheck="false" enterkeyhint="done"></label>
+      <label id="codeBox" hidden>一次性配对码<input id="code" type="password" inputmode="numeric" autocomplete="off" placeholder="8 位数字" maxlength="8" enterkeyhint="done"></label>
+    </div>
+    <button id="connect" type="submit" class="primary">核对电脑</button>
+  </form>
+</section>
+<section class="screen" id="question" hidden aria-labelledby="questionHeading">
+  <div class="qLeft">
+    <div class="row"><svg><use xlink:href="#compose"/></svg><h1 id="questionHeading">需要你回答</h1><div class="push"></div><span id="qProgress"></span></div>
+    <div id="qSource" class="source"></div><div id="qSession" dir="auto"></div>
+    <div id="qTitle" class="scrollList" dir="auto"></div>
+    <div class="row qFoot"><button id="qLater">稍后回答</button><div class="push"></div><span id="qQueued"></span><time id="qTimer"></time></div>
+  </div>
+  <div class="qRight">
+    <div id="options" class="scrollList"></div>
+    <div id="typing" hidden>
+      <label for="freeText">输入回复<span id="length"></span></label>
+      <textarea id="freeText" placeholder="在这里输入你的回答" maxlength="1024" autocomplete="off" spellcheck="false"></textarea>
+    </div>
+    <div class="row qFoot"><button id="qPrev">上一题</button><button id="backToOptions" hidden>返回选项</button><div class="push"></div><button id="qSubmit" class="primary" disabled>提交回答</button></div>
+  </div>
+</section>
+<section id="finished" class="screen framed" hidden aria-labelledby="finishedTitle">
+  <div id="finishBody" class="finishCenter">
+    <div class="finishInfo">
+      <div class="row finishHeading"><h1 id="finishedTitle">任务已完成</h1><span id="finishCount"></span></div>
+      <h2 id="finishedName" dir="auto" class="scrollList"></h2>
+      <div class="finishMeta">
+        <div class="row finishHost"><svg aria-hidden="true"><use xlink:href="#monitor"/></svg><b id="finishedPC" dir="auto"></b><span id="finishedIP" dir="ltr"></span></div>
+        <div class="row finishTimes"><time id="finishedTime"></time><span id="finishedDuration"></span></div>
+      </div>
+    </div>
+    <div class="finishAction">
+      <div class="finishDisk">
+        <svg id="finishRing" viewBox="0 0 112 112" aria-hidden="true"><circle cx="56" cy="56" r="53"/><circle id="finishArc" cx="56" cy="56" r="53"/></svg>
+        <button id="closeFinish" class="primary" aria-label="确认已查看，移除此条完成记录"><svg aria-hidden="true"><use xlink:href="#check"/></svg></button>
+      </div>
+      <div id="finishFoot"><span id="autoClose" role="timer" hidden><span id="finishSeconds">30</span> 秒后收起</span></div>
+    </div>
+  </div>
+</section>
+<section id="recent" class="screen framed" hidden aria-labelledby="recentTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="recentTitle">最近完成</h1><div class="push"></div><span id="recentCount"></span></header>
+  <div class="scrollList" id="recentList"></div>
+</section>
+<section class="screen" id="review" hidden aria-labelledby="reviewTitle">
+  <div id="requestPane">
+    <div class="row reviewHeading">
+      <span id="phase">1 / 2</span><h1 id="reviewTitle">审核请求</h1>
+      <div class="push"></div><span id="queued"></span><time id="remaining"></time>
+    </div>
+    <div id="reviewSource" class="source" hidden></div>
+    <div id="requestName" dir="auto"></div>
+    <div id="requestBody" dir="ltr"></div>
+    <div class="row" id="reviewFooter">
+      <button id="handOff">交回电脑</button><button id="deny">拒绝</button>
+      <div class="push"></div>
+      <div id="pages" class="row">
+        <button id="partPrev" aria-label="上一段" class="nav"><svg><use xlink:href="#left"/></svg></button>
+        <span id="part" class="index"></span>
+        <button id="partNext" aria-label="下一段" class="nav"><svg><use xlink:href="#right"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div id="waitingPC" hidden>
+    <svg aria-hidden="true"><use xlink:href="#monitor"/></svg>
+    <h2>已交回电脑</h2>
+    <p>请在电脑上的 Codex 原会话中审批。<br>处理后，手机会自动更新。</p>
+    <button id="collapsePC" type="button" aria-label="收起">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 6 7 7 7-7M5 18h14"/></svg>
+      <b>收起</b>
+    </button>
+  </div>
+  <div id="actions">
+    <button id="cancel" aria-label="取消" aria-describedby="cancelHint"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg><b>取消</b><span id="cancelHint"></span></button>
+    <button id="confirm" aria-label="确认" aria-describedby="confirmHint" disabled><svg aria-hidden="true"><use xlink:href="#check"/></svg><b>确认</b><span id="confirmHint"></span></button>
+  </div>
+</section>
+<section class="screen framed" id="exit" hidden>
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1>退出应用</h1></header>
+  <div class="center info"><h2>退出 Agent Deck？</h2><p>这台手机还没有设置系统锁屏验证。退出后将暂停接收审批。</p>
+    <div class="row"><button class="back">取消</button><div class="push"></div><button id="leave" class="primary">退出到桌面</button></div>
+  </div>
+</section>
+<div id="toast" role="status" hidden></div>
+<script src="deck.js"></script>
+</body></html>
