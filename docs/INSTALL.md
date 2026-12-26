@@ -18,7 +18,7 @@
 
 ## 2. 检查环境
 
-下载并完整解压 [电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.17.zip)，或克隆仓库。核对 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 时，macOS 用 `shasum -a 256 文件名`，Linux 用 `sha256sum 文件名`，Windows PowerShell 用 `Get-FileHash 文件名 -Algorithm SHA256`。
+下载并完整解压 [电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.17.1.zip)，或克隆仓库。核对 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 时，macOS 用 `shasum -a 256 文件名`，Linux 用 `sha256sum 文件名`，Windows PowerShell 用 `Get-FileHash 文件名 -Algorithm SHA256`。
 
 进入含 `install.py` 的目录。下文的 `python3` 在 Windows 可换为 `py -3` 或 `python`。
 
@@ -137,6 +137,8 @@ macOS 双击安装目录中的 `Codex-Terminal.command`，Linux 运行 `sh Codex
 ## 6. 升级、停用和移除
 
 ### 原路径升级
+
+升级前可以在手机「设置 → 管理电脑」对照各台电脑正在运行的版本与 [README](../README.md) 中的电脑端版本。显示「上次」时，先让该电脑连接再核对。手机端和电脑端独立编号，无需为保持数字一致而升级。
 
 先处理完所有审批，在独立本机终端操作，完全退出相关 Codex 进程。不要在正在升级的会话里强制结束自己。下载新包，解压到与原程序目录分开的临时目录。保留 `~/.codex-deck` 和原程序路径。
 

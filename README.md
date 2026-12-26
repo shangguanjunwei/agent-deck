@@ -2,11 +2,11 @@
 
 让闲置的安卓手机成为 Codex 的桌面面板。把手机横放在手边，就能看见同一局域网里多台电脑上正在进行的会话、已用时间和资源占用。需要你作决定时，手机可以响铃、振动并显示相应请求。
 
-**[下载 Android 客户端](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-0.17.apk)** · **[下载电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.17.zip)** · [SHA-256 校验值](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) · [安装与排障](docs/INSTALL.md) · [手机设置与构建](docs/ANDROID.md)
+**[下载 Android 客户端](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-0.17.1.apk)** · **[下载电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.17.1.zip)** · [SHA-256 校验值](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) · [安装与排障](docs/INSTALL.md) · [手机设置与构建](docs/ANDROID.md)
 
 ![横屏面板展示两台电脑的会话、用时和 CPU、内存占用](docs/images/dashboard.png)
 
-> 截图使用演示数据。当前发布包含 Android 0.17 和电脑端 0.13.1。手机与电脑通过局域网直接通信。无需刷机、Root、USB 常连、Mac 辅助功能或公网转发。Codex 本身仍按原有方式访问模型服务。
+> 截图使用演示数据。当前发布包含 Android 0.17.1 和电脑端 0.13.1。手机与电脑通过局域网直接通信。无需刷机、Root、USB 常连、Mac 辅助功能或公网转发。Codex 本身仍按原有方式访问模型服务。
 
 ## 在另一台电脑上，让 Codex 帮你安装
 
@@ -63,6 +63,8 @@ Windows 没有 `py` 时，可将 `py -3` 替换成已安装的 Python 3 命令 `
 3. 一致后输入本机终端里的 **8 位一次性配对码**，有效期 10 分钟。请勿把配对码发到聊天、截图或 GitHub。
 4. 打开 Codex 的本地会话，查看手机联网状态。在电脑运行 `python3 -IB -X utf8 install.py status`，Windows 使用 `py -3` 前缀。只有显示「手机在线」才说明双方此刻连通。
 5. 在别的电脑上重复上述步骤。需要方便区分设备时，打开电脑端菜单 `5` 修改名称。
+
+在手机「设置 → 管理电脑」中直接比较每台电脑正在运行的 Agent Deck 版本。断开时显示上次读到的版本。请与本页顶部的**电脑端版本**对照，手机和电脑使用不同的版本号。
 
 ![在手机上输入局域网地址并核对电脑](docs/images/pairing.png)
 

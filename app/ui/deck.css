@@ -323,6 +323,10 @@ input{width:100%;display:block;user-select:text;-webkit-user-select:text;cursor:
 .scrollList button div span{font-size:.93em;margin-top:.38em;color:var(--muted)}
 .scrollList button small{font-size:1em;color:var(--brand);margin:0 1em 0 2em}
 .scrollList button.muted small{color:var(--muted)}
+.pcVersion{flex:none;max-width:45%;padding:.26em .72em;border-radius:.55em;background:var(--control);font-variant-numeric:tabular-nums;font-weight:550;word-break:break-all;text-align:center}
+#pcList .pcVersion{margin-left:.8em;min-width:8.9em;max-width:34%}
+#pcList button small{margin:0 1em 0 1.25em;width:5.1em;flex:none;text-align:right}
+.pcHeading #pcName{flex:1;margin-right:.8em}
 .scrollList button>svg,.messageFace>svg{color:var(--sub);width:1.1em}
 #addPC{margin-left:1.25em}
 #manage input{margin:0;flex:1}
@@ -859,7 +863,7 @@ input{width:100%;display:block;user-select:text;-webkit-user-select:text;cursor:
 }
 .editingSpace #connect{grid-column:2;grid-row:3;margin-top:0;white-space:nowrap;font-size:14px}
 .editingSpace #manage .info{width:98%;padding:.64em 1.35em;margin:5px auto 9px;justify-content:center}
-.editingSpace #pcName{display:none}
+.editingSpace .pcHeading{display:none}
 .editingSpace #pcInfo{margin:0 0 5px}
 .editingSpace #manage .manageBtns{display:none}
 .editingSpace #question .qLeft,.editingSpace #question .qRight{padding-top:7px;padding-bottom:7px}

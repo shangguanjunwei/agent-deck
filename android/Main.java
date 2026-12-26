@@ -17,6 +17,7 @@ import java.util.concurrent.*;
 
 public class Main extends Activity {
     private Peers peers;
+    private String phoneVersion;
     private LinkMonitor links;
     private CapacityMeter capacityMeter;
     private WebView web;
@@ -87,8 +88,10 @@ public class Main extends Activity {
                 .putString("toneTitle","系统默认").apply();
         }
         try{
+            android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
+            phoneVersion=info.versionName;
             links=new LinkMonitor(this);
-            peers=new Peers(prefs,this::reply,links);
+            peers=new Peers(prefs,this::reply,links,info.versionCode);
         }catch(Exception e){Toast.makeText(this,"无法加载配对信息",Toast.LENGTH_LONG).show();finish();return;}
         capacityMeter=new CapacityMeter(this,reading->reply("meter",reading));
         phoneBattery.setMeter(capacityMeter);
@@ -219,7 +222,7 @@ public class Main extends Activity {
         super.dump(prefix,fd,writer,args);
         writer.println(prefix+"CodexDeck screen="+screen+" alerts="+alerts+" audioStarted="+plays+
             " vibrationsRequested="+vibrations+" mode="+alertMode().key+" volume="+alertVolume+
-            " theme="+prefs.getString("skin","mint")+" paired="+(peers==null?0:newCount())+
+            " theme="+prefs.getString("skin","mint")+peerDiagnostics()+
             " online="+onlinePCs+" running="+runningSessions+" actionable="+pendingActions+" hints="+passiveNotices+
             " questions="+questionAlerts+" sent="+answersSent+" delivered="+answersDelivered+
             " completions="+completions+" finishMode="+mode(true).key+" finishVolume="+finishVolume+
@@ -227,7 +230,17 @@ public class Main extends Activity {
             " keepScreenOn="+((getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)!=0)+
             phoneBattery.diagnostic()+(capacityMeter==null?"":capacityMeter.diagnostic()));
     }
-    private int newCount(){try{return new JSONArray(peers.summary()).length();}catch(Exception ignored){return 0;}}
+    private String peerDiagnostics(){
+        try{
+            JSONArray list=new JSONArray(peers.summary());
+            java.util.StringJoiner versions=new java.util.StringJoiner(",");
+            for(int i=0;i<list.length();i++){
+                String version=list.getJSONObject(i).optString("lastVersion","");
+                versions.add(version.matches("[0-9]+([.][0-9]+){1,3}")?version:"-");
+            }
+            return " paired="+list.length()+" lastVersions="+versions;
+        }catch(Exception ignored){return " paired=0";}
+    }
     enum AlertMode {
         BOTH("both",true,true), SOUND("sound",true,false), VIBRATE("vibrate",false,true), OFF("off",false,false);
         final String key;
@@ -434,6 +447,7 @@ public class Main extends Activity {
             if(save)prefs.edit().putInt("finishVolume",finishVolume).apply();
             runOnUiThread(()->{if(player!=null&&playingFinish)try{updateVolume(player);}catch(IllegalStateException ignored){}});
         }
+        @JavascriptInterface public String appVersion(){return phoneVersion;}
         @JavascriptInterface public String host(){return peers.first();}
         @JavascriptInterface public String peers(){return peers.summary();}
         @JavascriptInterface public String connectionEvents(String id){return visible?links.view(id):"{}";}

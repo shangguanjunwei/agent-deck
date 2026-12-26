@@ -14,6 +14,7 @@ import java.security.cert.X509Certificate;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 import javax.net.ssl.*;
 
 /** The embedded UI only sees local route keys. Certificates and bearer tokens stay here. */
@@ -22,12 +23,24 @@ final class Peers {
     private final SharedPreferences prefs;
     private final Sink sink;
     private final LinkMonitor links;
+    private final int clientVersion;
     private final LinkedHashMap<String,PC> list=new LinkedHashMap<>();
     private final ExecutorService pool=Executors.newCachedThreadPool();
     private final AtomicBoolean enrolling=new AtomicBoolean();
     private volatile Candidate proposal;
     private volatile boolean closed;
     private volatile String viewId="";
+    private static final Pattern RELEASE=Pattern.compile("v?[0-9]+(?:[.][0-9]+){1,3}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?(?:[+][A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?");
+
+    // The numeric 'version' in a state response is the protocol, not the installed release.
+    static String reportedVersion(JSONObject state){
+        if(state.has("error")||state.optJSONArray("items")==null||!(state.opt("now") instanceof Number))return "";
+        Object value=state.opt("companionVersion");
+        if(!(value instanceof String))return "";
+        String v=(String)value;
+        if(v.length()>32||!RELEASE.matcher(v).matches())return "";
+        return v.startsWith("v")?v.substring(1):v;
+    }
 
     static String id(byte[] bytes) throws Exception {
         StringBuilder b=new StringBuilder();
@@ -95,8 +108,8 @@ final class Peers {
             addr=ip;cert=c;fp=id(c.getEncoded());
         }
     }
-    Peers(SharedPreferences settings,Sink target,LinkMonitor monitor) throws Exception {
-        prefs=settings;sink=target;links=monitor;
+    Peers(SharedPreferences settings,Sink target,LinkMonitor monitor,int versionCode) throws Exception {
+        prefs=settings;sink=target;links=monitor;clientVersion=versionCode;
         // Only local records created by an explicit fingerprint check are trusted.
         JSONArray saved=new JSONArray(settings.getString("peers","[]"));
         for(int i=0;i<saved.length();i++){
@@ -116,8 +129,18 @@ final class Peers {
     }
     synchronized String summary(){
         JSONArray all=new JSONArray();
-        for(PC pc:list.values())try{all.put(pc.fields(new JSONObject()));}catch(Exception ignored){}
+        for(PC pc:list.values())try{
+            all.put(pc.fields(new JSONObject()).put("lastVersion",prefs.getString("pcVersion:"+pc.id,"")));
+        }catch(Exception ignored){}
         return all.toString();
+    }
+    // Bind the last known release to the paired certificate, even after a rename or IP change.
+    private synchronized boolean acceptState(PC pc,String view,JSONObject data) throws Exception {
+        if(closed||!view.equals(viewId)||list.get(pc.id)!=pc)return false;
+        String version=reportedVersion(data),key="pcVersion:"+pc.id;
+        if(!version.isEmpty()&&!version.equals(prefs.getString(key,"")))prefs.edit().putString(key,version).apply();
+        data.put("companionVersion",version);
+        return true;
     }
     synchronized String first(){return list.isEmpty()?"":list.values().iterator().next().addr;}
     synchronized PC get(String id){return list.get(id);}
@@ -127,6 +150,7 @@ final class Peers {
         if(pc!=null){
             away(pc,viewId);
             links.forget(id);
+            prefs.edit().remove("pcVersion:"+id).apply();
             try{persist();}catch(Exception ignored){}
         }
     }
@@ -254,7 +278,7 @@ final class Peers {
             pool.execute(()->{
                 ConnectionLog.Poll trace=null;
                 try{
-                    JSONObject body=new JSONObject().put("version",20).put("viewId",view);
+                    JSONObject body=new JSONObject().put("version",clientVersion).put("viewId",view);
                     if(cursor!=null&&cursor.length()==2&&cursor.optLong(0,0)>0&&
                        cursor.optString(1,"?").matches("([a-f0-9]{24})?"))
                         body.put("historyAfter",new JSONArray().put(cursor.getLong(0)).put(cursor.getString(1)));
@@ -263,7 +287,7 @@ final class Peers {
                     log.finish(trace,data,null,SystemClock.elapsedRealtime());
                     trace=null;
                     data.remove("linkAck");
-                    if(!closed&&view.equals(viewId)&&get(pc.id)==pc)sink.send("state",pc.fields(data));
+                    if(acceptState(pc,view,data))sink.send("state",pc.fields(data));
                 }catch(Exception e){
                     log.finish(trace,null,e,SystemClock.elapsedRealtime());
                     if(view.equals(viewId))issue("state",pc,null,"连接失败，请检查同一局域网下的电脑服务。");

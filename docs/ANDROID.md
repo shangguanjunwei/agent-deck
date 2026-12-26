@@ -4,12 +4,12 @@
 
 ## 安装与覆盖升级
 
-1. 需要 Android 8.0（API 26）或以上和可用的系统 WebView。下载 [Agent Deck 0.17 APK](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-0.17.apk)，可用 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 核对文件。
+1. 需要 Android 8.0（API 26）或以上和可用的系统 WebView。下载 [Agent Deck 0.17.1 APK](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-0.17.1.apk)，可用 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 核对文件。
 2. 从文件管理器打开 APK，按系统提示完成安装。如果已经固定屏幕，先在「设置 → 验证并退出」按手机系统提示解除固定。锁屏密码只在手机系统界面输入。
-3. 应用包名为 `local.codex.deck`，本版 `versionCode` 为 `20`。已有相同包名和相同签名且版本较低时可覆盖安装。保留旧数据前不要先卸载。遇到签名冲突，先核对下载来源与旧版证书。
+3. 应用包名为 `local.codex.deck`，本版 `versionCode` 为 `21`。已有相同包名和相同签名且版本较低时可覆盖安装。保留旧数据前不要先卸载。遇到签名冲突，先核对下载来源与旧版证书。
 4. 在「设置 → 管理电脑 → 添加电脑」里按[电脑端配对流程](INSTALL.md)连接。已配对的电脑无需重复添加。若旧版只使用过预设电脑且未保存配对记录，请在电脑端打开配对窗口后重新连接。
 
-使用 Android SDK 的 `apksigner verify --verbose --print-certs AgentDeck-0.17.apk` 可查看 APK 的签名证书。本版发布证书的 SHA-256 如下。
+使用 Android SDK 的 `apksigner verify --verbose --print-certs AgentDeck-0.17.1.apk` 可查看 APK 的签名证书。本版发布证书的 SHA-256 如下。
 
 ```text
 c19a38a9b757534f0ca326eb57844798a2244d7d140baf93bd689f2198230dc6
@@ -19,6 +19,8 @@ c19a38a9b757534f0ca326eb57844798a2244d7d140baf93bd689f2198230dc6
 
 ## 把旧手机作为常亮面板
 
+- 「设置」右上角显示手机应用版本。「管理电脑」列表和电脑详情分别显示每台电脑正在运行的 Agent Deck 电脑端版本。电脑重启新版服务后，手机会自动刷新版本号，无需重新配对。
+- 断线或重启手机后，「上次 v…」代表最近一次成功读到的版本。「版本未知」表示还没有记录。「未上报版本」表示电脑已连接，但没有提供有效版本号。记录随配对保存在手机上，移除电脑时一并清除。手机不会联网检查更新。
 - 横屏打开应用。首页默认显示运行中和待处理会话，左右滑动可翻整页。绿、黄、红分别标记运行、待回复、待审批。不同电脑的资源读数并排显示，离线时不再把旧读数当成实时数据。
 - 点「设置」可选靛蓝、琥珀、云白或暗黑。前台面板保持常亮，短按电源键可手动熄屏。回到前台后重新同步。熄屏或离开前台时不要依赖手机持续接收请求。
 - 「设置 → 固定应用」使用 Android 系统的屏幕固定功能。是否能拉下系统通知栏、哪些系统弹窗可见取决于厂商系统。退出固定由系统验证。应用不会接管系统解锁。
@@ -48,7 +50,7 @@ c19a38a9b757534f0ca326eb57844798a2244d7d140baf93bd689f2198230dc6
 python3 -IB scripts/build_android.py
 ```
 
-未提供签名材料时，输出 `dist/AgentDeck-0.17-unsigned.apk`。该文件需要签名后才能安装。脚本使用本地 `aapt2`、`javac`、D8 和 apksigner，不需要 Gradle 或在线获取构建依赖。
+未提供签名材料时，输出 `dist/AgentDeck-0.17.1-unsigned.apk`。该文件需要签名后才能安装。脚本使用本地 `aapt2`、`javac`、D8 和 apksigner，不需要 Gradle 或在线获取构建依赖。
 
 运行原生 JVM 测试时用 `--test-json` 指定本机提供的 `org.json` 兼容 JAR。使用自己的密钥签名时，密钥库和口令文件均应存放在仓库外。以下路径为例，按自己的环境替换。
 

@@ -208,7 +208,9 @@ function registerFrame(x){
     });
   }
   notices.forEach((n,k)=>{if(k.startsWith(id+':')&&!liveRoutes.has(k)&&k!==submitting)notices.delete(k);});
-  frames.set(id,{items:incoming,metrics:x.metrics,trust:x.trust,relay:x.relay,at:Date.now(),ok:true});
+  const version=x.companionVersion||'';
+  if(version)p.lastVersion=version;
+  frames.set(id,{items:incoming,metrics:x.metrics,trust:x.trust,relay:x.relay,version,at:Date.now(),ok:true});
   collectDone(id,x,delta);
   aggregate();
 }
@@ -259,17 +261,24 @@ function pcState(id){
   if(!f.relay)return '只读';
   return f.trust==='trusted'?'问答与审批':'问答已开启';
 }
+function pcVersion(pc,frame){
+  if(isOnline(frame))return frame.version?'电脑端 v'+frame.version:'未上报版本';
+  return pc.lastVersion?'上次 v'+pc.lastVersion:'版本未知';
+}
 function paintPCs(){
   const rows=Array.from(peers.values()).map(p=>{
     const f=frames.get(p.peerId),state=pcState(p.peerId);
     const n=isOnline(f)?f.items.filter(c=>c.status==='run').length:0;
-    return [p.peerId,p.label,p.system+'  ·  '+p.addr+(n?'  ·  '+n+' 运行中':''),state];
+    return [p.peerId,p.label,p.system+'  ·  '+p.addr+(n?'  ·  '+n+' 运行中':''),state,pcVersion(p,f)];
   });
   const key=JSON.stringify(rows);
   if(key===showPCKey)return;
   showPCKey=key;$('pcList').textContent='';
   rows.forEach(r=>{
     const b=buttonRow(r[1],r[2],r[3],()=>manage(r[0]));
+    const version=document.createElement('span');
+    version.className='pcVersion';version.textContent=r[4];
+    b.insertBefore(version,b.querySelector('small'));
     if(!isOnline(frames.get(r[0])))b.className='muted';
     $('pcList').appendChild(b);
   });
@@ -334,6 +343,7 @@ function pcInfo(){
   const f=frames.get(managing);
   $('pcStatus').textContent=pcState(managing);
   $('pcName').textContent=pc.label;
+  $('pcVersion').textContent=pcVersion(pc,f);
   $('pcInfo').textContent=pc.system+'  ·  '+pc.addr+'  ·  '+(isOnline(f)?
     (!f.relay?'状态只读':f.trust==='trusted'?'审批钩子已信任':'审批钩子未就绪'):f&&f.pair?'请重新配对':'请检查电脑服务');
 }
@@ -424,6 +434,7 @@ function returnTo(screen){
 
 function openSettings(reverse=false){
   pinState();
+  if(app&&app.appVersion)$('appVersion').textContent='手机端 v'+app.appVersion();
   $('phoneMenu').hidden=!app;$('preview').hidden=!!app;
   connection();show('settings',reverse);
   if(app)app.loadTones();

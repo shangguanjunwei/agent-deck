@@ -63,7 +63,7 @@
   </footer>
 </main>
 <section class="screen framed" id="settings" hidden aria-labelledby="settingsTitle">
-  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="settingsTitle">设置</h1><div class="push"></div><span class="muted">Agent Deck　0.16.1</span></header>
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="settingsTitle">设置</h1><div class="push"></div><span class="muted" id="appVersion">Agent Deck</span></header>
   <div class="columns">
     <div class="info">
       <div class="row"><svg><use xlink:href="#monitor"/></svg><h2 id="connection"></h2></div>
@@ -225,7 +225,7 @@
 <section class="screen framed" id="manage" hidden aria-labelledby="manageTitle">
   <header><button class="back"><svg><use xlink:href="#left"/></svg>电脑</button><h1 id="manageTitle">电脑详情</h1><div class="push"></div><span id="pcStatus" class="muted"></span><button id="viewLink" hidden><svg><use xlink:href="#pulse"/></svg>连接日志</button></header>
   <div class="center info">
-    <h2 id="pcName"></h2><p id="pcInfo"></p>
+    <div class="row pcHeading"><h2 id="pcName"></h2><span id="pcVersion" class="pcVersion"></span></div><p id="pcInfo"></p>
     <div class="row"><input id="nickname" maxlength="24" placeholder="给电脑起一个简短名称" aria-label="电脑名称" autocomplete="off" enterkeyhint="done"><button id="rename" class="primary">保存名称</button></div>
     <div class="row manageBtns"><button id="removePC">移除电脑</button><div class="push"></div><button id="rePair">重新配对</button></div>
   </div>
