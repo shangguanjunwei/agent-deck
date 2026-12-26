@@ -13,7 +13,7 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parent
 MARKER = '.agent-deck-managed'
-VERSION = '0.16.1'
+VERSION = '0.17'
 RUNTIME = (
     'approval_window.py ask.py check_hooks.py codex_process.py companion.py connection_log.py '
     'deck.py deck_mcp.py desktop.py follow.py handoff.py install_skill.py link_service.py link_state.py '

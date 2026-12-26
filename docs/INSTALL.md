@@ -18,7 +18,7 @@
 
 ## 2. 检查环境
 
-下载并完整解压 [电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.16.1.zip)，或克隆仓库。核对 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 时，macOS 用 `shasum -a 256 文件名`，Linux 用 `sha256sum 文件名`，Windows PowerShell 用 `Get-FileHash 文件名 -Algorithm SHA256`。
+下载并完整解压 [电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.17.zip)，或克隆仓库。核对 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 时，macOS 用 `shasum -a 256 文件名`，Linux 用 `sha256sum 文件名`，Windows PowerShell 用 `Get-FileHash 文件名 -Algorithm SHA256`。
 
 进入含 `install.py` 的目录。下文的 `python3` 在 Windows 可换为 `py -3` 或 `python`。
 

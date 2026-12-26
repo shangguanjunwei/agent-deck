@@ -12,6 +12,7 @@ let runningOnly=true,pairReturn='home',reviewReturn='home';
 let page=0,total=1,items=[],cardsKey='',drag=null,upSwipes=[],blockClicks=0,settling=0;
 let current=null,submitting='',armTimer=0,reviewTouch=null;
 const notices=new Map();
+const dismissedReminders=new Map();
 let tones=[],toneId='default',toneMode='both',customTitle='',toneListKey='',locateTone=false;
 let toneScope='request';
 const storedTones={request:{mode:'both',id:'default',name:'系统默认',volume:100},finish:{mode:'sound',id:'default',name:'系统默认',volume:100}};
@@ -161,7 +162,7 @@ function registerFrame(x){
     const prior=old.get(item.id);
     if(prior&&prior.turn===item.turn&&prior.start&&item.start&&Math.abs(item.start-prior.start)<=1)item.start=prior.start;
     const all=(c.request?[c.request]:[]).concat(c.additional||[]),requests=[];
-    const before=prior&&prior.request?[prior.request].concat(prior.additional||[]):[];
+    const before=prior?[prior.request].concat(prior.additional,prior.hints).filter(Boolean):[];
     all.forEach(r=>{
       if(!/^[0-9a-f]{32}$/.test(r.id)||!Number.isFinite(r.expires)||
          (r.questions?(!Array.isArray(r.questions)||!r.questions.length):typeof r.text!=='string'))return;
@@ -181,11 +182,31 @@ function registerFrame(x){
       if(!requests.concat(item.hints).some(x=>x.id===route))
         item.hints.push(Object.assign({},r,{id:route,expires:Number.MAX_SAFE_INTEGER,deadline:0}));
     });
+    [item.request].concat(item.additional,item.hints).forEach(r=>{
+      if(!r||!r.desktopOnly)return;
+      const previous=before.find(v=>v.id===r.id);
+      r.reminderKey=previous&&previous.reminderKey||(app.noticeKey&&app.noticeKey(r.id))||r.id;
+    });
     return item;
   });
   // Discard the per-request notice only after this computer reports that it is gone.
-  const liveRoutes=new Set();
-  incoming.forEach(c=>{if(c.request)liveRoutes.add(c.request.id);c.additional.concat(c.hints).forEach(r=>liveRoutes.add(r.id));});
+  const liveRoutes=new Set(),reminderKeys=new Set();
+  incoming.forEach(c=>{
+    [c.request].concat(c.additional,c.hints).forEach(r=>{
+      if(!r)return;
+      liveRoutes.add(r.id);
+      if(r.desktopOnly)reminderKeys.add(r.reminderKey);
+    });
+  });
+  const hidden=dismissedReminders.get(id);
+  if(hidden&&x.historyReady!==false){
+    hidden.forEach(key=>{
+      if(reminderKeys.has(key))return;
+      hidden.delete(key);
+      const history=historyByPC.get(id);
+      if(history)history.dirty=true;
+    });
+  }
   notices.forEach((n,k)=>{if(k.startsWith(id+':')&&!liveRoutes.has(k)&&k!==submitting)notices.delete(k);});
   frames.set(id,{items:incoming,metrics:x.metrics,trust:x.trust,relay:x.relay,at:Date.now(),ok:true});
   collectDone(id,x,delta);
@@ -205,7 +226,7 @@ function aggregate(){
   if(app&&app.counts){
     const batch=requests();
     app.counts(liveIDs.length,merged.filter(c=>c.status==='run').length,
-      batch.filter(c=>!c.request.desktopOnly).length,batch.filter(c=>c.request.advisory).length);
+      batch.filter(c=>!c.request.desktopOnly).length,batch.filter(c=>c.request.desktopOnly).length);
   }
   if(!liveIDs.length){
     if(current&&!submitting)closeReview();
@@ -332,11 +353,9 @@ $('removePC').onclick=()=>{
   $('forgetName').textContent='移除「'+addressName(managing)+'」？';show('forget');
 };
 $('removeNow').onclick=()=>{
-  app.remove(managing);readPeers();historyByPC.delete(managing);
-  for(let i=recent.length-1;i>=0;i--)if(recent[i].peer===managing)recent.splice(i,1);
-  for(let i=finishQueue.length-1;i>=0;i--)if(finishQueue[i].peer===managing)finishQueue.splice(i,1);
+  app.remove(managing);readPeers();historyByPC.delete(managing);dismissedReminders.delete(managing);
+  removeCompletions(new Set(recent.filter(c=>c.peer===managing)));
   notices.forEach((_,id)=>{if(id.indexOf(managing+':')===0)notices.delete(id);});
-  updateHistory();
   if(!peers.size){show('computers',true);pair();}else computers(true);
   aggregate();
 };
@@ -396,6 +415,7 @@ function returnTo(screen){
   else if(screen==='sound'){show('sound',true);app.loadTones();}
   else if(screen==='finished'&&finishCurrent)show('finished',true);
   else if(screen==='recent')openRecent(true);
+  else if(screen==='inbox')openInbox(true);
   else if(screen==='computers')computers(true);
   else if(screen==='linklog'&&peers.has(managing)){show('linklog',true);paintLink();}
   else if(screen==='manage'&&peers.has(managing))show('manage',true);
@@ -1006,9 +1026,10 @@ $('prev').onclick=()=>move(-1);
 function pendingLabel(){
   const batch=requests(),n=batch.length;
   $('pending').hidden=!n||!app||!online;
-  const actions=batch.filter(c=>!c.request.advisory);
-  $('pending').querySelector('span').textContent=actions.length?
-    actions.length+(actions.some(c=>c.request.questions||c.request.desktopOnly)?' 待处理':' 待确认'):n+' 提醒';
+  const actions=batch.filter(c=>!c.request.desktopOnly);
+  const label=!actions.length?' 提醒':actions.length===n&&actions.every(c=>!c.request.questions)?' 待确认':' 待处理';
+  $('pending').querySelector('span').textContent=n+label;
+  if(active==='inbox'&&!document.hidden)paintInbox(batch);
   if(items.length)return;
   $('empty').querySelector('b').textContent=!online?'等待连接电脑':n?'有 '+n+' 项待处理':
     runningOnly?'暂无运行中的会话':'暂无本地会话';
@@ -1030,10 +1051,14 @@ function pendingCards(){
 }
 function requests(){
   const list=pendingCards().filter(c=>['ask','reply'].includes(c.status)&&c.request.expires>now()&&
-    (c.request.desktopOnly||!(notices.get(c.request.id)||{}).sent));
+    (c.request.desktopOnly?!reminderHidden(c):!(notices.get(c.request.id)||{}).sent));
   const order=c=>(notices.get(c.request.id)||{}).sequence||Number.MAX_SAFE_INTEGER;
   return list.sort((a,b)=>Number(!!a.request.advisory)-Number(!!b.request.advisory)||
     a.request.expires-b.request.expires||order(a)-order(b));
+}
+function reminderHidden(c){
+  const hidden=dismissedReminders.get(c.peer);
+  return !!hidden&&hidden.has(c.request.reminderKey||c.request.id);
 }
 function sameRequest(c){
   const r=c.request;
@@ -1078,7 +1103,7 @@ function cancelReview(){
 // Keep seen IDs after acknowledgement so polling and reconnects do not replay them.
 const recent=[],finishQueue=[];
 let finishCurrent=null,finishReturn='home',answering=null,questionReturn='home';
-const finishLifetime=30000;
+const finishLifetime=30000,historyLifetime=2*60*60;
 let finishTimer=0,finishDeadline=0,finishTouch=null;
 let historyDirty=true,historyScroll=0,historyRenderCount=0;
 function updateHistory(){
@@ -1087,8 +1112,9 @@ function updateHistory(){
   $('historyBadge').textContent=String(count);
   $('historyBadge').classList.toggle('many',count>99);
   $('historyBtn').setAttribute('aria-label','最近完成，'+count+' 条待确认');
-  $('recentCount').textContent=count+' 条待确认';
+  $('recentCount').textContent=count+' 条 · 保留 2 小时';
   historyDirty=true;
+  if(!count){$('recentList').textContent='';historyRenderCount=0;historyScroll=0;}
   if(active==='recent'){
     if(count)paintRecent();else show('home',true);
   }
@@ -1098,6 +1124,11 @@ function clearFinishClock(){
   clearTimeout(finishTimer);finishTimer=0;finishDeadline=0;
   $('autoClose').hidden=true;
   $('finishArc').classList.remove('sweep');
+}
+function retireFinish(){
+  clearFinishClock();finishCurrent=null;finishTouch=null;
+  if(reviewReturn==='finished')reviewReturn=finishReturn;
+  if(questionReturn==='finished')questionReturn=finishReturn;
 }
 // Use the same monotonic deadline as the 30-second timer. A hidden screen may
 // lose its CSS animation. Resume at the elapsed fraction on returning to it.
@@ -1118,9 +1149,7 @@ function updateFinishClock(){
   if(left<=0){
     if(active==='finished'){closeFinish();return;}
     // An approval or a question may be in front. Only retire the hidden reminder.
-    clearFinishClock();finishCurrent=null;finishTouch=null;
-    if(reviewReturn==='finished')reviewReturn=finishReturn;
-    if(questionReturn==='finished')questionReturn=finishReturn;
+    retireFinish();
     return;
   }
   const seconds=Math.ceil(left/1000);
@@ -1146,6 +1175,7 @@ function restoreHistory(){
       if(!h||h.v!==1||!seconds(h.at)||!Array.isArray(h.seen)||!Array.isArray(h.running)||!Array.isArray(h.recent))return;
       const seen=new Map(h.seen.filter(v=>Array.isArray(v)&&validDoneKey(v[0])&&seconds(v[1])));
       const running=new Set(h.running.filter(validDoneKey)),keys=new Set();
+      if(Array.isArray(h.dismissed))dismissedReminders.set(id,new Set(h.dismissed.filter(hash24)));
       historyByPC.set(id,{seen,running,at:h.at,saved:h.at,first:seconds(h.first)?h.first:h.at,
         page:validPage(h.page)?h.page:null,seed:!!h.seed,cold:true});
       // Never hydrate a request, an approval button or an alarm from disk.
@@ -1160,7 +1190,7 @@ function restoreHistory(){
     }catch(_){}
   });
   recent.sort((a,b)=>b.end-a.end);
-  updateHistory();
+  if(!expireHistory())updateHistory();
 }
 function storeHistory(id){
   const h=historyByPC.get(id);
@@ -1168,10 +1198,11 @@ function storeHistory(id){
   // The cursor and all unacknowledged events commit together, independent of
   // pairing settings. No question, command, route token or decision is saved.
   const values=recent.filter(e=>e.peer===id).map(({id,turn,name,start,end})=>({id,turn,name,start,end}));
+  const dismissed=Array.from(dismissedReminders.get(id)||[]).filter(hash24);
   let ok=false;
   try{
     ok=app.saveHistory(id,JSON.stringify({v:1,at:h.at,first:h.first,page:h.page,seed:h.seed,
-      seen:[...h.seen],running:[...h.running],recent:values}));
+      seen:[...h.seen],running:[...h.running],recent:values,dismissed}));
   }catch(_){}
   h.dirty=!ok;
   if(ok)h.saved=h.at;
@@ -1199,6 +1230,7 @@ function collectDone(id,x,delta){
   let changed=false,added=false;
   entries.forEach(c=>{
     if(!c||!c.turn||!seconds(c.end)||!c.id||typeof c.name!=='string'||!c.name)return;
+    if(c.end<=x.now-historyLifetime)return;
     const key=doneKey(c);
     if(seen.has(key))return;
     if(old&&!old.running.has(key)&&c.end<Math.max(first,old.at-45))return;
@@ -1265,18 +1297,40 @@ function nextFinish(){
   if(app.completionEnabled&&!app.completionEnabled()){finishQueue.length=0;return;}
   presentFinish(finishQueue.shift(),true);
 }
+// All paths remove the same completion objects, including any waiting to ring.
+// Keep per-computer cursors and seen IDs so overlap during polling cannot replay them.
+function removeCompletions(events){
+  const changed=new Set();
+  for(let i=recent.length-1;i>=0;i--){
+    if(!events.has(recent[i]))continue;
+    changed.add(recent[i].peer);
+    recent.splice(i,1);
+  }
+  if(!changed.size)return false;
+  for(let i=finishQueue.length-1;i>=0;i--){
+    if(events.has(finishQueue[i]))finishQueue.splice(i,1);
+  }
+  const closing=events.has(finishCurrent)&&active==='finished';
+  if(events.has(finishCurrent))retireFinish();
+  if(finishCurrent)finishCount();
+  changed.forEach(storeHistory);
+  updateHistory();
+  if(closing){
+    app.stopTone();
+    returnTo(finishReturn);
+  }
+  return true;
+}
+function expireHistory(){
+  const cutoff=Math.floor(Date.now()/1000)-historyLifetime;
+  if(!recent.length||recent[recent.length-1].end>cutoff)return false;
+  return removeCompletions(new Set(recent.filter(c=>c.end<=cutoff)));
+}
 function closeFinish(acknowledge=false){
   if(!finishCurrent||active!=='finished')return;
   const event=finishCurrent;
-  clearFinishClock();app.stopTone();finishCurrent=null;finishTouch=null;
-  if(acknowledge===true){
-    const ix=recent.indexOf(event);
-    if(ix>=0)recent.splice(ix,1);
-    storeHistory(event.peer);
-    const queued=finishQueue.indexOf(event);
-    if(queued>=0)finishQueue.splice(queued,1);
-    updateHistory();
-  }
+  retireFinish();app.stopTone();
+  if(acknowledge===true)removeCompletions(new Set([event]));
   const target=finishReturn==='recent'&&!recent.length?'home':finishReturn;
   if(!document.hidden&&finishQueue.length&&target!=='recent'&&(!app.completionEnabled||app.completionEnabled()))
     presentFinish(finishQueue.shift(),true);
@@ -1286,9 +1340,9 @@ function addRecentRows(n){
   const frag=document.createDocumentFragment(),until=Math.min(recent.length,historyRenderCount+n);
   while(historyRenderCount<until){
     const c=recent[historyRenderCount++];
-    frag.appendChild(buttonRow(c.name,source(c),stamp(c.end),()=>{
+    frag.appendChild(messageRow(c.name,source(c),stamp(c.end),()=>{
       if(active==='recent')presentFinish(c,false);
-    }));
+    },()=>removeCompletions(new Set([c]))));
   }
   $('recentList').appendChild(frag);
 }
@@ -1305,6 +1359,7 @@ $('recentList').onscroll=()=>{
   if(active==='recent'&&historyRenderCount<recent.length&&list.scrollTop+list.clientHeight>=list.scrollHeight-200)addRecentRows(40);
 };
 function openRecent(reverse=false){
+  expireHistory();
   if(!recent.length){show('home',true);return;}
   if(!reverse)historyScroll=0;
   paintRecent();show('recent',reverse);$('recentList').scrollTop=historyScroll;
@@ -1317,6 +1372,104 @@ $('closeFinish').onclick=e=>{
 };
 $('historyBtn').onclick=()=>openRecent();
 
+// The bell lists actionable requests and dismissible desktop copies separately.
+// Only the latter can be cleared, and only while the exact copy is still present.
+const swipeDelete=new WeakMap();
+function messageRow(title,subtitle,badge,open,remove){
+  const row=buttonRow(title,subtitle,badge,open);
+  const face=document.createElement('div');
+  face.className='messageFace';
+  while(row.firstChild)face.appendChild(row.firstChild);
+  row.appendChild(face);
+  if(remove){
+    swipeDelete.set(row,remove);
+    row.classList.add('removable');
+    row.setAttribute('aria-description','向左滑动删除');
+  }
+  return row;
+}
+function clearDesktopReminders(keys){
+  const changed=new Set();
+  requests().forEach(c=>{
+    const r=c.request;
+    if(!r.desktopOnly||!keys.has(r.id))return;
+    if(!dismissedReminders.has(c.peer))dismissedReminders.set(c.peer,new Set());
+    dismissedReminders.get(c.peer).add(r.reminderKey||r.id);
+    notices.delete(r.id);
+    changed.add(c.peer);
+  });
+  changed.forEach(storeHistory);
+  if(changed.size)aggregate();
+}
+// Capture the visible batch at touch-down. A new arrival is never cleared by
+// a finger already on the screen.
+function bindClear(button,screen,snapshot,clear){
+  let selection=null;
+  button.onpointerdown=e=>{selection=e.isPrimary&&active===screen?snapshot():null;};
+  button.onpointercancel=()=>{selection=null;};
+  button.onclick=e=>{
+    const batch=e.detail?selection:snapshot();
+    selection=null;
+    if(active===screen&&batch&&batch.size)clear(batch);
+  };
+}
+bindClear($('clearRecent'),'recent',()=>new Set(recent),removeCompletions);
+bindClear($('clearReminders'),'inbox',()=>new Set(requests().filter(c=>c.request.desktopOnly)
+  .map(c=>c.request.id)),clearDesktopReminders);
+
+let inboxKey='';
+function resumePending(c){
+  const item=requests().find(v=>v.id===c.id&&v.turn===c.turn&&v.request.id===c.request.id&&
+    !!v.request.desktopOnly===!!c.request.desktopOnly);
+  if(!item||submitting)return;
+  const entry=notices.get(item.request.id);
+  if(entry)entry.later=false;
+  openPending(item);
+}
+function inboxSubtitle(c){
+  const r=c.request;
+  let preview='';
+  if(r.questions)preview=r.questions[0].title;
+  else if(r.nativeQuestion)preview=r.text.split('\n',1)[0];
+  else{
+    const reason=/(?:^|\n)说明  ([^\n]+)/.exec(r.text);
+    if(reason&&reason[1]!=='无附加说明')preview=reason[1];
+  }
+  return source(c)+(preview?'  ·  '+preview.slice(0,100):'');
+}
+function paintInbox(batch){
+  const list=$('inboxList');
+  if(!batch.length){
+    inboxKey='';list.textContent='';
+    show('home',true);return;
+  }
+  const key=JSON.stringify(batch.map(c=>[c.request.id,c.turn,c.name,inboxSubtitle(c),c.request.kind,
+    !!c.request.desktopOnly,!!c.request.nativeQuestion,!!c.request.questions]));
+  if(inboxKey===key)return;
+  inboxKey=key;
+  const scroll=list.scrollTop,frag=document.createDocumentFragment();
+  const copies=batch.filter(c=>c.request.desktopOnly).length;
+  $('clearReminders').hidden=!copies;
+  $('inboxTitle').textContent=copies===batch.length?'电脑提醒':'待处理';
+  $('inboxCount').textContent=batch.length+' 项'+(copies?' · 提醒可左滑删除':'');
+  batch.forEach(c=>{
+    const r=c.request;
+    const badge=r.desktopOnly?(r.nativeQuestion?'电脑提问':r.nativeTerminal?'终端提醒':'已交回电脑'):
+      r.questions?'待回复':'待审批';
+    const row=messageRow(c.name,inboxSubtitle(c),badge,()=>{
+      if(active==='inbox')resumePending(c);
+    },r.desktopOnly?()=>clearDesktopReminders(new Set([r.id])):null);
+    if(!r.desktopOnly)row.classList.add(r.questions?'phoneQuestion':'phoneApproval');
+    frag.appendChild(row);
+  });
+  list.textContent='';list.appendChild(frag);list.scrollTop=scroll;
+}
+function openInbox(reverse=false){
+  const batch=requests();
+  if(batch.length)show('inbox',reverse);
+  paintInbox(batch);
+  if(!reverse)$('inboxList').scrollTop=0;
+}
 
 // Ordinary answers are data. They never invoke the permission gate or a shell.
 function validQuestion(){
@@ -1446,11 +1599,13 @@ function syncReviews(){
   queue.forEach(c=>{
     const r=c.request;
     const entry=notices.get(r.id);
-    if(!entry||entry.advisory&&!r.advisory){
-      notices.set(r.id,{sequence:++sequence,expires:r.expires,later:!!(r.advisory||r.silent),advisory:!!r.advisory,sent:false});
+    if(!entry||entry.advisory&&!r.advisory||entry.desktopOnly&&!r.desktopOnly){
+      notices.set(r.id,{sequence:++sequence,expires:r.expires,later:!!(r.advisory||r.silent),
+        advisory:!!r.advisory,desktopOnly:!!r.desktopOnly,sent:false});
       if(r.silent||r.advisory)return;
       if(r.questions||r.nativeQuestion)asked=true;else if(!r.desktopOnly||r.terminalOnly)arrived=true;
     }else if(r.desktopOnly){
+      entry.desktopOnly=true;
       entry.expires=r.expires;
       if(entry.sent&&entry.choice==='pass')entry.later=false;
       entry.sent=false;
@@ -1481,14 +1636,10 @@ function syncReviews(){
   nextFinish();
 }
 $('pending').onclick=()=>{
-  const list=requests().sort((a,b)=>Number(!!a.request.desktopOnly)-Number(!!b.request.desktopOnly)||((notices.get(a.request.id)||{}).deferred||0)-
-    ((notices.get(b.request.id)||{}).deferred||0));
-  if(list.length&&!submitting){
-    // Explicitly reopening a deferred item should resume it after an interruption.
-    const entry=notices.get(list[0].request.id);
-    if(entry)entry.later=false;
-    openPending(list[0]);
-  }
+  if(active!=='home'||submitting)return;
+  const list=requests();
+  if(list.length===1&&!list[0].request.desktopOnly)resumePending(list[0]);
+  else openInbox();
 };
 
 function reviewClock(){
@@ -1647,17 +1798,34 @@ function result(x,type){
   if(!x.ok)toast((origin&&origin.peer?addressName(origin.peer)+' · ':'')+(x.error||'请求已失效'));
   poll();
 }
+// Vertical movement stays with the browser's scrollable list. A horizontal
+// gesture belongs to the row where it started, even when two titles match.
+function slideMessage(d){
+  if(!swipeDelete.has(d.el))return;
+  const distance=clamp(-d.dx,0,d.width);
+  const threshold=clamp(d.width*.18,84,132);
+  d.remove=distance>=threshold&&distance>1.25*Math.abs(d.dy);
+  d.el.classList.add('sliding');
+  d.el.classList.toggle('readyToRemove',d.remove);
+  d.el.firstChild.style.transform='translate3d('+(-distance)+'px,0,0)';
+}
+function resetMessage(d){
+  d.el.classList.remove('sliding','readyToRemove');
+  d.el.firstChild.style.transform='';
+}
 // The strip is always page-aligned outside a drag. A release can move one page at most.
 function startDrag(e){
   // A finger already on the glass when a different request arrives cannot act on it.
   reviewTouch=current&&e.isPrimary?{card:current,proof:current.proof,rejecting:current.rejecting,index:current.index,
     ready:performance.now()>=current.ready}:null;
   if(!e.isPrimary){cancelDrag();return;}
-  if(e.button!==0||drag||e.target.closest('button,input'))return;
-  const area=active==='home'?'home':active==='review'&&e.target.closest('#requestPane')?'review':
+  if(e.button!==0||drag)return;
+  const row=e.target.closest('.messageList button');
+  if(!row&&e.target.closest('button,input'))return;
+  const area=row?'message':active==='home'?'home':active==='review'&&e.target.closest('#requestPane')?'review':
     active==='pair'?'pair':'';
   if(!area)return;
-  const target=area==='home'?$('viewport'):area==='review'?$('requestPane'):$('pair');
+  const target=row||(area==='home'?$('viewport'):area==='review'?$('requestPane'):$('pair'));
   const t=performance.now();
   drag={area,id:e.pointerId,el:target,x:e.clientX,y:e.clientY,width:target.getBoundingClientRect().width,
         time:t,last:t,axis:'',dx:0,dy:0,touch:e.pointerType==='touch'};
@@ -1668,12 +1836,15 @@ function moveDrag(e){
   if(!d.axis){
     if(Math.max(Math.abs(dx),Math.abs(dy))<9)return;
     d.axis=Math.abs(dx)>1.25*Math.abs(dy)?'x':'y';
-    try{d.el.setPointerCapture(e.pointerId);}catch(_){}
+    if(d.area!=='message'||d.axis==='x'){
+      try{d.el.setPointerCapture(e.pointerId);}catch(_){}
+    }
     if(d.area==='home'&&d.axis==='x')$('cards').style.transition='none';
   }
-  if(e.cancelable)e.preventDefault();
+  if(e.cancelable&&(d.area!=='message'||d.axis==='x'))e.preventDefault();
   if(d.dx!==dx)d.last=performance.now();
   d.dx=dx;d.dy=dy;
+  if(d.area==='message'&&d.axis==='x'){slideMessage(d);return;}
   if(d.area!=='home'||d.axis!=='x')return;
   let shift=clamp(dx,-d.width,d.width);
   if((page===0&&dx>0)||(page===total-1&&dx<0))shift*=.1;
@@ -1683,6 +1854,7 @@ function cancelDrag(){
   if(!drag)return;
   const d=drag;drag=null;
   if(d.axis)blockClicks=performance.now()+300;
+  if(d.area==='message')resetMessage(d);
   if(d.area==='home'){position(true);paintHome();}
 }
 function endDrag(e){
@@ -1691,6 +1863,11 @@ function endDrag(e){
   moveDrag(e);
   const d=drag,at=performance.now();drag=null;
   if(d.axis)blockClicks=at+290;
+  if(d.area==='message'){
+    resetMessage(d);
+    if(d.remove&&d.el.isConnected&&$(active).contains(d.el))swipeDelete.get(d.el)();
+    return;
+  }
   if(d.axis==='x'){
     const distance=Math.abs(d.dx),ms=Math.max(1,at-d.time);
     const flick=ms<360&&at-d.last<115&&distance>=Math.max(38,d.width*.065)&&distance/ms>=.55;
@@ -1732,6 +1909,7 @@ function offline(label){
 }
 function tick(){
   $('clock').textContent=new Date().toTimeString().slice(0,5);
+  expireHistory();
   if(active==='home'&&!document.hidden&&peers.size>6&&performance.now()-groupChanged>=8000){
     meterGroup=(meterGroup+1)%Math.ceil(peers.size/6);metrics();
   }
@@ -1756,7 +1934,8 @@ function tick(){
   if(answering)questionClock();
   if(!current&&!answering&&!finishCurrent&&finishQueue.length)nextFinish();
   if(current)reviewClock();
-  if(active==='home'){pendingLabel();updateTimers();}
+  if(active==='home'||active==='inbox')pendingLabel();
+  if(active==='home')updateTimers();
 }
 function receive(type,x){
   if(type==='pin'){pinState(x);return;}
@@ -1833,7 +2012,7 @@ window.onresize=()=>{
   }
 };
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden)pauseApproval();else{updateFinishClock();syncFinishSweep();poll();}
+  if(document.hidden)pauseApproval();else{expireHistory();updateFinishClock();syncFinishSweep();poll();}
 });
 capacityUI.start();pinState();
 if(app&&app.battery){

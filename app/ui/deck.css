@@ -315,15 +315,15 @@ input{width:100%;display:block;user-select:text;-webkit-user-select:text;cursor:
 .scrollList{overflow-y:auto;overflow-x:hidden;min-height:0;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .scrollList::-webkit-scrollbar{width:.28em}
 .scrollList::-webkit-scrollbar-thumb{background:var(--track);border-radius:1em}
-#pcList,#recentList{padding:0 .48em 5vh 0}
-#pcList button,#recentList button{justify-content:flex-start;padding:.88em 1.35em;min-height:4.9em;min-width:0;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);touch-action:pan-y}
-#pcList button+button,#recentList button+button{margin-top:2vh}
-.scrollList button>div{flex:1;min-width:0}
+#pcList,.messageList{padding:0 .48em 5vh 0}
+#pcList button,.messageFace{justify-content:flex-start;padding:.88em 1.35em;min-height:4.9em;min-width:0;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);touch-action:pan-y}
+#pcList button+button,.messageList button+button{margin-top:2vh}
+.scrollList button>div,.messageFace>div{flex:1;min-width:0}
 .scrollList button b,.scrollList button div span{display:block;font-size:1.15em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scrollList button div span{font-size:.93em;margin-top:.38em;color:var(--muted)}
 .scrollList button small{font-size:1em;color:var(--brand);margin:0 1em 0 2em}
 .scrollList button.muted small{color:var(--muted)}
-.scrollList button>svg{color:var(--sub);width:1.1em}
+.scrollList button>svg,.messageFace>svg{color:var(--sub);width:1.1em}
 #addPC{margin-left:1.25em}
 #manage input{margin:0;flex:1}
 #manage .row button{flex-shrink:0}
@@ -656,7 +656,36 @@ input{width:100%;display:block;user-select:text;-webkit-user-select:text;cursor:
   position:absolute;top:.08em;right:.02em;border-radius:1.15em;border:.16em solid var(--bg);
   min-width:1.76em;height:1.76em;padding:0 .33em;font:680 .8em/1 var(--digits);letter-spacing:-.04em}
 #historyBadge.many{font-size:.71em;padding:0 .34em;min-width:2.2em}
-#recentCount{color:var(--brand);font-variant-numeric:tabular-nums}
+.messages header{white-space:nowrap}
+.messageCount{margin-left:1em;color:var(--muted);font-variant-numeric:tabular-nums}
+.clearMessages{min-height:44px;margin-left:.55em;color:var(--danger);background:var(--danger-surface);font-weight:600}
+.clearMessages svg{width:1.23em;margin-right:.5em}
+.messageList>button{width:100%;position:relative;overflow:hidden;padding:0;background:var(--panel);touch-action:pan-y}
+.messageList>button.removable{background:var(--danger-surface)}
+.messageList>button.removable:before{content:"删除";position:absolute;right:1.5em;color:var(--danger);font-weight:600}
+.messageList>button.readyToRemove:before{content:"松手删除";right:1em}
+.messageList>button.readyToRemove{background:var(--danger-border);color:var(--fg)}
+.messageList>button.readyToRemove:before{color:var(--fg)}
+.messageFace{display:flex;align-items:center;position:relative;border-radius:inherit;transition:transform .18s var(--ease)}
+.messageList>button.sliding .messageFace{transition:none}
+.messageList>button:not(:disabled):active{transform:none}
+.messageList>button:not(.sliding):active .messageFace{background:var(--control)}
+.messageList button small{flex-shrink:0;white-space:nowrap}
+.messageList .phoneApproval small{color:var(--danger)}
+.messageList .phoneQuestion small{color:var(--warning)}
+.messageList .phoneApproval .messageFace{border-color:var(--danger)}
+.messageList .phoneQuestion .messageFace{border-color:var(--warning)}
+@media(max-width:620px){
+  .messageFace{padding:.78em .85em}
+  .messageList button small{margin:0 .6em 0 .8em;font-size:.93em}
+  .messages header .messageCount{font-size:.92em;margin-left:.6em}
+  .messages .clearMessages{padding:.5em .8em}
+}
+@media(max-width:480px){
+  .messages header .messageCount{display:none}
+  .messages h1{font-size:1.16em}
+  .messages .clearMessages svg,.messageFace>svg{display:none}
+}
 #pending{color:var(--brand);background:var(--accent-panel)}
 #pinApp[aria-pressed=true]{color:var(--brand);background:var(--accent-panel);border-color:var(--accent-border)}
 #phoneMenu #pinApp[aria-pressed=true] svg{color:var(--brand)}

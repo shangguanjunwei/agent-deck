@@ -449,6 +449,12 @@ public class Main extends Activity {
         @JavascriptInterface public void counts(int online,int running,int pending,int hints){
             onlinePCs=online;runningSessions=running;pendingActions=pending;passiveNotices=hints;
         }
+        // Keep only a one-way reminder identifier in the local history.
+        @JavascriptInterface public String noticeKey(String route){
+            if(Peers.split(route)==null)return "";
+            try{return Peers.id(route.getBytes(java.nio.charset.StandardCharsets.US_ASCII)).substring(0,24);}
+            catch(Exception ignored){return "";}
+        }
         @JavascriptInterface public String readHistory(String id){
             return peers.get(id)==null?"":completed.getString(id,"");
         }
@@ -470,7 +476,7 @@ public class Main extends Activity {
             }else error("answer","请重新核对答案");
         }
         @JavascriptInterface public void page(String name){
-            if(name!=null && name.matches("(home|review|desktop|confirm|settings|battery|estimate|meteredit|meterlog|meterclear|pair|sound|exit|question|finished|recent|computers|manage|linklog|forget)(-[0-9]{1,4})?"))screen=name;
+            if(name!=null && name.matches("(home|review|desktop|confirm|settings|battery|estimate|meteredit|meterlog|meterclear|pair|sound|exit|question|finished|recent|inbox|computers|manage|linklog|forget)(-[0-9]{1,4})?"))screen=name;
         }
         @JavascriptInterface public void notifyRequest(){
             runOnUiThread(()->{if(visible){alerts++;playReminder(false,false);}});

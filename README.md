@@ -2,11 +2,11 @@
 
 让闲置的安卓手机成为 Codex 的桌面面板。把手机横放在手边，就能看见同一局域网里多台电脑上正在进行的会话、已用时间和资源占用。需要你作决定时，手机可以响铃、振动并显示相应请求。
 
-**[下载 Android 客户端](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-0.16.1.apk)** · **[下载电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.16.1.zip)** · [SHA-256 校验值](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) · [安装与排障](docs/INSTALL.md) · [手机设置与构建](docs/ANDROID.md)
+**[下载 Android 客户端](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-0.17.apk)** · **[下载电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.17.zip)** · [SHA-256 校验值](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) · [安装与排障](docs/INSTALL.md) · [手机设置与构建](docs/ANDROID.md)
 
 ![横屏面板展示两台电脑的会话、用时和 CPU、内存占用](docs/images/dashboard.png)
 
-> 截图使用演示数据。当前发布包含 Android 0.16.1 和电脑端 0.13.1。手机与电脑通过局域网直接通信。无需刷机、Root、USB 常连、Mac 辅助功能或公网转发。Codex 本身仍按原有方式访问模型服务。
+> 截图使用演示数据。当前发布包含 Android 0.17 和电脑端 0.13.1。手机与电脑通过局域网直接通信。无需刷机、Root、USB 常连、Mac 辅助功能或公网转发。Codex 本身仍按原有方式访问模型服务。
 
 ## 在另一台电脑上，让 Codex 帮你安装
 
@@ -83,7 +83,8 @@ Windows 没有 `py` 时，可将 `py -3` 替换成已安装的 Python 3 命令 `
 
 - **运行中**用绿色标记，**待回复**用黄色，**待审批**用红色。卡片一直显示用时、电脑名称和地址。左右滑动按整页停靠，底部并排显示各台电脑的 CPU 和内存。
 - **审批**按队列处理。允许操作需要再次确认，不能靠倒计时自动同意。手机在线时可处理 30 分钟，超时交回电脑。手机退到后台会通知电脑，突然断网时有约 9 秒的检测窗口。断线前已送达的审批沿用原计时。
-- **完成**会显示会话名称和来源电脑。30 秒后大提示自动收起，未确认摘要留在历史记录。点对勾清除该条，全部处理完后历史图标消失。重新连接补回的旧记录不会反复响铃。
+- **右上角的铃铛**汇总待审批、待回复和电脑端提醒。点一条可以查看详情。电脑端提醒可左滑删除，或点「清空提醒」。仍需在手机操作的审批和问答会留在队列中。
+- **完成历史**由右上角的时钟图标打开。任务完成时会显示会话名称和来源电脑，30 秒后自动收起。左滑一条、点详情里的对勾或使用「一键清空」都可以移除记录。手机只保留最近 2 小时的未读记录，按任务实际完成时间计算，离线补发也遵守此规则。
 - **手机设置**可分别设置提醒音、振动、应用音量和主题。面板前台保持常亮，仍可手动熄屏。支持电池状态、容量估算和换电池后重新测量。
 
 ## 日常使用与退出
@@ -108,6 +109,7 @@ Windows 没有 `py` 时，可将 `py -3` 替换成已安装的 Python 3 命令 `
 
 - `app/` 包含 Python 电脑端、可选交互组件和手机 WebView 页面。`android/` 包含 Android 原生代码与原生测试。`tests/` 包含电脑端回归测试。
 - 在源码根目录运行 `python3 -IB -m unittest discover -s tests`。用 `python3 -IB scripts/package.py` 生成电脑端 ZIP。Android 签名与构建方法见 [Android 指南](docs/ANDROID.md)。
+- 测试手机消息列表时，在有 Node.js、Playwright 和 Chrome 的开发环境中运行 `node tests/messages.cjs`。测试使用模拟数据，覆盖左滑、清空、审批保护、重启与两小时过期。
 - 项目采用 [MIT + No Capture License 1.1](LICENSE)（`LicenseRef-MITNC-1.1`），属于源码可见许可，含使用限制。请按协议原文判断使用范围。依赖许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
 Agent Deck 是独立社区项目，与 OpenAI 和手机厂商没有隶属关系。

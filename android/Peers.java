@@ -254,7 +254,7 @@ final class Peers {
             pool.execute(()->{
                 ConnectionLog.Poll trace=null;
                 try{
-                    JSONObject body=new JSONObject().put("version",19).put("viewId",view);
+                    JSONObject body=new JSONObject().put("version",20).put("viewId",view);
                     if(cursor!=null&&cursor.length()==2&&cursor.optLong(0,0)>0&&
                        cursor.optString(1,"?").matches("([a-f0-9]{24})?"))
                         body.put("historyAfter",new JSONArray().put(cursor.getLong(0)).put(cursor.getString(1)));
