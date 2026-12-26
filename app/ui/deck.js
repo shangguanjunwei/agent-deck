@@ -11,6 +11,7 @@ let powerReturn='home';
 let runningOnly=true,pairReturn='home',reviewReturn='home';
 let page=0,total=1,items=[],cardsKey='',drag=null,upSwipes=[],blockClicks=0,settling=0;
 let current=null,submitting='',armTimer=0,reviewTouch=null;
+let retryState={rounds:0,limit:30,paused:false};
 const notices=new Map();
 const dismissedReminders=new Map();
 let tones=[],toneId='default',toneMode='both',customTitle='',toneListKey='',locateTone=false;
@@ -85,11 +86,13 @@ function show(screen,reverse=false){
   report();
 }
 function back(){
+  if(active==='retryPage')return;
   if(capacityUI.back())return;
   if(active==='battery'){returnTo(powerReturn);return;}
   if(active==='review'){cancelReview();return;}
   if(active==='question'){laterQuestion();return;}
   if(active==='finished'){closeFinish();return;}
+  if(active==='pcPicker'){returnTo(choosingDefault?'computers':'home');return;}
   if(active==='computers'){openSettings(true);return;}
   if(active==='linklog'){manage(managing,true);return;}
   if(active==='manage'){computers(true);return;}
@@ -110,6 +113,8 @@ function link(ok,label){
 }
 // Each source has its own clock, freshness and pending requests. Never infer a route from a name.
 const peers=new Map(),frames=new Map(),historyByPC=new Map();
+let defaultPeer=app&&app.defaultPeer?app.defaultPeer():'';
+let homePeer=defaultPeer,shownPeer='',choosingDefault=false,choicesKey='';
 let managing='',probeInfo=null,changingPC='',pairBusy=false,showPCKey='';
 function readPeers(){
   if(!app||!app.peers)return;
@@ -117,6 +122,8 @@ function readPeers(){
   try{records=JSON.parse(app.peers());}catch(_){return;}
   peers.clear();
   records.forEach(p=>peers.set(p.peerId,p));
+  if(!peers.has(defaultPeer))defaultPeer='';
+  if(!peers.has(homePeer))homePeer=defaultPeer;
   frames.forEach((_,id)=>{if(!peers.has(id))frames.delete(id);});
 }
 function addressName(id){
@@ -149,7 +156,7 @@ function registerFrame(x){
   if(x.error||!Array.isArray(x.items)||!Number.isFinite(x.now)){
     frames.set(id,Object.assign(frame,{ok:false,pair:!!x.pair,message:x.error||'数据无效'}));
     aggregate();
-    if(x.pair&&peers.size===1&&!['pair','manage','computers','forget'].includes(active)){
+    if(x.pair&&peers.size===1&&!['pair','manage','computers','pcPicker','forget'].includes(active)){
       pair('请用电脑端的新配对码更新连接。',id);
     }
     return;
@@ -221,10 +228,10 @@ function aggregate(){
   liveIDs.forEach(id=>frames.get(id).items.forEach(c=>{c.computer=addressName(id);merged.push(c);}));
   const rank={ask:0,reply:1,run:2,quiet:3,done:4,stop:4,failed:4};
   merged.sort((a,b)=>((rank[a.status]||0)-(rank[b.status]||0))||b.change-a.change||a.id.localeCompare(b.id));
-  data={items:merged,trust:single.trust,relay:single.relay};
+  data={items:merged,trust:single.trust,relay:single.relay,liveIDs};
   offset=0;lastFrame=liveIDs.length?Math.max(...liveIDs.map(id=>frames.get(id).at)):0;
-  const label=peers.size>1?liveIDs.length+' / '+peers.size+' 在线':liveIDs.length?'已连接':'已断开';
-  link(!!liveIDs.length,label);metrics();paintHome();
+  link(liveIDs.length>0,liveIDs.length?'已连接 '+liveIDs.length+' 台':'未连接');
+  updateDashboard();
   if(app&&app.counts){
     const batch=requests();
     app.counts(liveIDs.length,merged.filter(c=>c.status==='run').length,
@@ -235,6 +242,7 @@ function aggregate(){
     if(answering&&!submitting)closeQuestion();
   }
   if(active==='computers')paintPCs();
+  if(active==='pcPicker')paintChoices();
   if(active==='manage')pcInfo();
   if(active==='linklog')paintLink();
   syncReviews();tick();
@@ -266,6 +274,8 @@ function pcVersion(pc,frame){
   return pc.lastVersion?'上次 v'+pc.lastVersion:'版本未知';
 }
 function paintPCs(){
+  $('defaultPC').hidden=!peers.size;
+  $('defaultPC').querySelector('span').textContent=defaultPeer?addressName(defaultPeer):'全部在线';
   const rows=Array.from(peers.values()).map(p=>{
     const f=frames.get(p.peerId),state=pcState(p.peerId);
     const n=isOnline(f)?f.items.filter(c=>c.status==='run').length:0;
@@ -287,8 +297,74 @@ function paintPCs(){
 function computers(reverse=false){
   readPeers();paintPCs();show('computers',reverse);
 }
+// Keep all online sources in data.items so filtering the dashboard never filters approvals.
+function updateDashboard(){
+  const ids=data.liveIDs;
+  const next=homePeer&&ids.length?(ids.includes(homePeer)?homePeer:ids[0]):'';
+  if(shownPeer!==next){
+    shownPeer=next;
+    page=0;
+    clearTimeout(settling);
+    settling=0;
+  }
+  $('homeBrand').hidden=ids.length>1;
+  $('switchPC').hidden=ids.length<2;
+  const name=shownPeer?addressName(shownPeer):'全部在线';
+  $('switchPC').querySelector('span').textContent=name;
+  $('switchPC').setAttribute('aria-label','切换电脑，当前显示'+name);
+  metrics(shownPeer?[shownPeer]:ids);
+  paintHome();
+}
+function selectComputer(id,save){
+  if(id&&(!peers.has(id)||!save&&!isOnline(frames.get(id))))return;
+  if(save){
+    if(!app.setDefaultPeer||!app.setDefaultPeer(id))return;
+    defaultPeer=id;
+  }
+  homePeer=id;
+  meterGroup=0;
+  if(data&&data.liveIDs)updateDashboard();
+  if(save)computers(true);
+  else if(active==='pcPicker')show('home',true);
+  else if(active==='home'){
+    motion($('viewport'),'change');
+    motion($('metrics'),'change');
+  }
+}
+function openChoices(save,reverse=false){
+  choosingDefault=save;
+  $('pcPickerTitle').textContent=save?'默认显示':'切换电脑';
+  choicesKey='';
+  paintChoices();
+  $('pcChoices').scrollTop=0;
+  show('pcPicker',reverse);
+}
+function paintChoices(){
+  const ids=data&&data.liveIDs||[];
+  const selected=choosingDefault?defaultPeer:shownPeer;
+  const options=[['','全部在线电脑','同时显示会话和性能',ids.length+' 台在线']];
+  peers.forEach(pc=>{
+    const live=ids.includes(pc.peerId);
+    if(choosingDefault||live)options.push([pc.peerId,pc.label,pc.system+' · '+pc.addr,live?'在线':pcState(pc.peerId)]);
+  });
+  const key=JSON.stringify([options,selected]);
+  if(key===choicesKey)return;
+  choicesKey=key;
+  const list=$('pcChoices');
+  list.textContent='';
+  options.forEach(([id,title,subtitle,status])=>{
+    const button=buttonRow(title,subtitle,status,()=>selectComputer(id,choosingDefault));
+    button.setAttribute('aria-pressed',String(id===selected));
+    if(id&&!ids.includes(id))button.className='muted';
+    if(id===selected)button.querySelector('svg').innerHTML='<use xlink:href="#check"/>';
+    list.appendChild(button);
+  });
+}
+$('defaultPC').onclick=()=>openChoices(true);
+$('switchPC').onclick=()=>openChoices(false);
 // The page reads only local events for the selected computer, even while it is offline.
 const linkNames={start:'应用启动',resume:'回到前台',pause:'离开前台',screen_off:'手机熄屏',screen_on:'手机亮屏',
+  wifi_retry:'已请求重连 Wi-Fi',wifi_blocked:'系统未接受 Wi-Fi 重连请求',
   network:'网络变化',stalled:'刷新间隔过长',first:'连接成功',failed:'刷新失败',recovered:'恢复连接',
   last_ok:'上次成功',slow:'响应较慢',stale:'数据已过期'};
 const netNames={wifi:'Wi-Fi',mobile:'移动网络',ethernet:'有线',vpn:'VPN',other:'其他网络',unknown:'网络未知',none:'无默认网络'};
@@ -427,6 +503,7 @@ function returnTo(screen){
   else if(screen==='recent')openRecent(true);
   else if(screen==='inbox')openInbox(true);
   else if(screen==='computers')computers(true);
+  else if(screen==='pcPicker')openChoices(choosingDefault,true);
   else if(screen==='linklog'&&peers.has(managing)){show('linklog',true);paintLink();}
   else if(screen==='manage'&&peers.has(managing))show('manage',true);
   else show('home',true);
@@ -915,21 +992,19 @@ function makeCard(c){
   }
   return card;
 }
-// Keep one tile per paired computer, in pairing order, even when it disconnects.
+// The dashboard uses the same live computers as the session cards and connection count.
 // Reuse the same DOM nodes on refresh so numbers never displace bars or restart animations.
 let metersKey='',meterGroup=0,groupChanged=0;
 function meterTile(){
   const tile=document.createElement('div');
   tile.className='meterTile';tile.setAttribute('role','listitem');
-  tile.innerHTML='<div class="meterHost"><div><b dir="auto"></b><small></small></div><span dir="ltr"></span></div>'+
+  tile.innerHTML='<div class="meterHost"><b dir="auto"></b><span dir="ltr"></span></div>'+
     '<div class="metric cpu"><span>CPU</span><strong>—</strong><i aria-hidden="true"></i></div>'+
     '<div class="metric ram"><span>内存</span><span class="gb"></span><strong>—</strong><i aria-hidden="true"></i></div>';
   return tile;
 }
-function metrics(){
-  if(!data)return;
-  const root=$('metrics'),ids=Array.from(peers.keys());
-  if(!ids.length&&(!app||!app.peers))ids.push('');
+function metrics(ids){
+  const root=$('metrics');
   // A large fleet is split only after the six simultaneous slots have filled.
   const pages=Math.ceil(ids.length/6);
   if(meterGroup>=pages)meterGroup=0;
@@ -942,20 +1017,18 @@ function metrics(){
     root.className=['','solo','duo','trio','dense four','dense','dense'][shown.length];
     shown.forEach(()=>root.appendChild(meterTile()));
   }
-  root.hidden=!shown.length;
+  root.parentElement.hidden=!shown.length;
   root.setAttribute('aria-label','电脑性能'+(pages>1?'，第 '+(meterGroup+1)+' 组，共 '+pages+' 组':''));
   shown.forEach((id,index)=>{
     const f=id?frames.get(id):data,pc=peers.get(id),tile=root.children[index];
-    const ok=id?isOnline(f):online, stats=ok&&f&&f.metrics||{};
+    const stats=f.metrics||{};
     const label=pc?(pc.label||pc.system||'电脑'):(data.computer||'本机');
     const ip=pc?pc.addr:(app&&app.host?app.host():location.hostname);
-    const state=ok?'':!f?'连接中':f.pair?'需配对':'离线';
     const put=(sel,val)=>{const el=tile.querySelector(sel);if(el.textContent!==val)el.textContent=val;};
-    tile.classList.toggle('offline',!ok);
     const duplicate=shown.length>3&&shown.some(other=>other!==id&&peers.get(other).label===label);
-    put('.meterHost b',duplicate&&ip?ip.split('.').slice(-2).join('.'):label);put('.meterHost small',state);
+    put('.meterHost b',duplicate&&ip?ip.split('.').slice(-2).join('.'):label);
     put('.meterHost span',ip||'');
-    tile.title=label+' '+(ip||'')+' '+state;
+    tile.title=label+' '+(ip||'');
     const amount=Number.isFinite(stats.used)&&Number.isFinite(stats.total)?
       stats.used.toFixed(1)+' / '+stats.total+' GB':'';
     put('.gb',amount);
@@ -985,9 +1058,10 @@ function position(animate){
 }
 function paintHome(){
   if(!data||settling||drag&&drag.area==='home')return;
-  const running=data.items.filter(c=>c.status==='run'&&!c.request);
+  const visibleItems=shownPeer?data.items.filter(c=>c.peer===shownPeer):data.items;
+  const running=visibleItems.filter(c=>c.status==='run'&&!c.request);
   // Waiting is an active state. Keep the tile even while a question is deferred.
-  items=runningOnly?data.items.filter(c=>['run','ask','reply'].includes(c.status)):data.items;
+  items=runningOnly?visibleItems.filter(c=>['run','ask','reply'].includes(c.status)):visibleItems;
   total=Math.max(1,Math.ceil(items.length/3));
   const old=page;page=clamp(page,0,total-1);
   $('counts').textContent=running.length+' 运行中'+(runningOnly?'':'    '+items.length+' 会话');
@@ -1041,7 +1115,13 @@ function pendingLabel(){
   const label=!actions.length?' 提醒':actions.length===n&&actions.every(c=>!c.request.questions)?' 待确认':' 待处理';
   $('pending').querySelector('span').textContent=n+label;
   if(active==='inbox'&&!document.hidden)paintInbox(batch);
+  $('resumeRetry').hidden=online||!retryState.paused;
   if(items.length)return;
+  if(!online&&(retryState.rounds||retryState.limit===100)){
+    $('empty').querySelector('b').textContent=retryState.paused?'已暂停重连':'正在重新连接电脑';
+    $('empty').querySelector('span').textContent='已尝试 '+retryState.rounds+' / '+retryState.limit+' 次';
+    return;
+  }
   $('empty').querySelector('b').textContent=!online?'等待连接电脑':n?'有 '+n+' 项待处理':
     runningOnly?'暂无运行中的会话':'暂无本地会话';
   $('empty').querySelector('span').textContent=!online?'请检查电脑服务和局域网连接':
@@ -1833,10 +1913,11 @@ function startDrag(e){
   if(e.button!==0||drag)return;
   const row=e.target.closest('.messageList button');
   if(!row&&e.target.closest('button,input'))return;
-  const area=row?'message':active==='home'?'home':active==='review'&&e.target.closest('#requestPane')?'review':
+  const switchSource=active==='home'&&!$('switchPC').hidden&&e.target.closest('#metrics');
+  const area=row?'message':switchSource?'computer':active==='home'?'home':active==='review'&&e.target.closest('#requestPane')?'review':
     active==='pair'?'pair':'';
   if(!area)return;
-  const target=row||(area==='home'?$('viewport'):area==='review'?$('requestPane'):$('pair'));
+  const target=row||switchSource||(area==='home'?$('viewport'):area==='review'?$('requestPane'):$('pair'));
   const t=performance.now();
   drag={area,id:e.pointerId,el:target,x:e.clientX,y:e.clientY,width:target.getBoundingClientRect().width,
         time:t,last:t,axis:'',dx:0,dy:0,touch:e.pointerType==='touch'};
@@ -1883,9 +1964,14 @@ function endDrag(e){
     const distance=Math.abs(d.dx),ms=Math.max(1,at-d.time);
     const flick=ms<360&&at-d.last<115&&distance>=Math.max(38,d.width*.065)&&distance/ms>=.55;
     const delta=(distance+.5>=d.width/2||flick)?(d.dx<0?1:-1):0;
+    if(d.area==='computer'&&!$('switchPC').hidden&&(flick||distance>=Math.min(92,d.width*.2))){
+      const choices=['',...data.liveIDs];
+      const index=choices.indexOf(shownPeer)+(d.dx<0?1:-1);
+      selectComputer(choices[(index+choices.length)%choices.length],false);
+    }
     if(d.area==='home')move(delta);
     if(delta&&d.area==='review')displayPart(delta);
-  }else if(app&&d.touch&&(d.area==='home'||d.area==='pair')&&-d.dy>innerHeight*.25&&Math.abs(d.dx)<innerWidth*.14){
+  }else if(app&&d.touch&&['home','computer','pair'].includes(d.area)&&-d.dy>innerHeight*.25&&Math.abs(d.dx)<innerWidth*.14){
     upSwipes=upSwipes.filter(t=>at-t<2400);upSwipes.push(at);
     if(upSwipes.length===3){upSwipes=[];app.exitApp();}
   }
@@ -1912,18 +1998,37 @@ document.addEventListener('keydown',e=>{
     if(active==='review')displayPart(delta);
   }
 });
+function promptRetry(){
+  if(online||!peers.size||retryState.paused||retryState.rounds<retryState.limit||
+     document.hidden||submitting||current||answering||finishCurrent||drag)return;
+  if(!['home','settings','computers','pcPicker','linklog'].includes(active))return;
+  $('retrySummary').textContent='已尝试 '+retryState.rounds+' 次，是否继续重连？';
+  show('retryPage');
+}
+function updateRetry(state){
+  retryState=state;
+  if(!online&&peers.size)link(false,state.paused?'已暂停':'未连接');
+  if(active==='retryPage'&&(state.paused||state.rounds<state.limit))show('home',true);
+  pendingLabel();
+  promptRetry();
+}
+function chooseRetry(resume){
+  if(!app||!app.chooseRetry||!app.chooseRetry(resume))return;
+  updateRetry(JSON.parse(app.retryStatus()));
+  if(resume)poll();
+}
+$('pauseRetry').onclick=()=>chooseRetry(false);
+$('moreRetry').onclick=$('resumeRetry').onclick=()=>chooseRetry(true);
 function offline(label){
   link(false,label);
   if(current)closeReview();
-  if(data)metrics();
+  metrics([]);
   pendingLabel();
 }
 function tick(){
   $('clock').textContent=new Date().toTimeString().slice(0,5);
+  promptRetry();
   expireHistory();
-  if(active==='home'&&!document.hidden&&peers.size>6&&performance.now()-groupChanged>=8000){
-    meterGroup=(meterGroup+1)%Math.ceil(peers.size/6);metrics();
-  }
   if(peers.size){
     let changed=false;
     frames.forEach((f,id)=>{
@@ -1933,6 +2038,10 @@ function tick(){
       }
     });
     if(changed){aggregate();return;}
+    if(active==='home'&&!document.hidden&&!shownPeer&&data&&data.liveIDs&&data.liveIDs.length>6&&performance.now()-groupChanged>=8000){
+      meterGroup=(meterGroup+1)%Math.ceil(data.liveIDs.length/6);
+      metrics(data.liveIDs);
+    }
   }
   if(data&&online&&Date.now()-lastFrame>=9000)offline('数据过期');
   if(!online||!data||document.hidden)return;
@@ -1949,6 +2058,7 @@ function tick(){
   if(active==='home')updateTimers();
 }
 function receive(type,x){
+  if(type==='retry'){updateRetry(x);return;}
   if(type==='pin'){pinState(x);return;}
   if(type==='meter'){capacityUI.receive(x);return;}
   if(type==='battery'){paintBattery(x);return;}
@@ -1970,11 +2080,12 @@ function receive(type,x){
     show('home',true);poll();return;
   }
   lastFrame=Date.now();data=x;offset=data.now-Math.floor(Date.now()/1000);
-  link(true,'已连接');metrics();paintHome();
+  link(true,'已连接');metrics(['']);paintHome();
   syncReviews();tick();
 }
 async function poll(){
   if(busy||document.hidden)return;
+  if(peers.size&&retryState.rounds>=retryState.limit)return;
   if(active==='pair'&&(!app||!app.peers||!app.ready()))return;
   if(app){
     if(!app.ready()){pair();return;}
@@ -2029,4 +2140,7 @@ capacityUI.start();pinState();
 if(app&&app.battery){
   try{paintBattery(JSON.parse(app.battery()));}catch(_){paintBattery({});}
 }
-readPeers();restoreHistory();report();tick();setInterval(tick,1000);setInterval(poll,2500);poll();
+readPeers();
+restoreHistory();
+if(app&&app.retryStatus&&peers.size)updateRetry(JSON.parse(app.retryStatus()));
+report();tick();setInterval(tick,1000);setInterval(poll,2500);poll();

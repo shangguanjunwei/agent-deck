@@ -91,7 +91,9 @@ public class Main extends Activity {
             android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
             phoneVersion=info.versionName;
             links=new LinkMonitor(this);
-            peers=new Peers(prefs,this::reply,links,info.versionCode);
+            peers=new Peers(prefs,this::reply,links,info.versionCode,
+                ()->visible&&panelFocused&&onlinePCs==0&&pendingActions==0&&
+                    !screen.startsWith("pair")&&!screen.startsWith("exit"));
         }catch(Exception e){Toast.makeText(this,"无法加载配对信息",Toast.LENGTH_LONG).show();finish();return;}
         capacityMeter=new CapacityMeter(this,reading->reply("meter",reading));
         phoneBattery.setMeter(capacityMeter);
@@ -238,7 +240,10 @@ public class Main extends Activity {
                 String version=list.getJSONObject(i).optString("lastVersion","");
                 versions.add(version.matches("[0-9]+([.][0-9]+){1,3}")?version:"-");
             }
-            return " paired="+list.length()+" lastVersions="+versions;
+            JSONObject retry=new JSONObject(peers.retryStatus());
+            return " paired="+list.length()+" lastVersions="+versions+
+                " retry="+retry.optInt("rounds")+"/"+retry.optInt("limit")+
+                " retryPaused="+retry.optBoolean("paused")+" wifiTried="+retry.optBoolean("wifiTried");
         }catch(Exception ignored){return " paired=0";}
     }
     enum AlertMode {
@@ -450,6 +455,12 @@ public class Main extends Activity {
         @JavascriptInterface public String appVersion(){return phoneVersion;}
         @JavascriptInterface public String host(){return peers.first();}
         @JavascriptInterface public String peers(){return peers.summary();}
+        @JavascriptInterface public String retryStatus(){return peers.retryStatus();}
+        @JavascriptInterface public boolean chooseRetry(boolean resume){
+            return visible&&panelFocused&&peers.chooseRetry(resume);
+        }
+        @JavascriptInterface public String defaultPeer(){return peers.defaultPeer();}
+        @JavascriptInterface public boolean setDefaultPeer(String id){return visible&&peers.setDefaultPeer(id);}
         @JavascriptInterface public String connectionEvents(String id){return visible?links.view(id):"{}";}
         @JavascriptInterface public void linkStale(String id){if(visible)links.stale(id);}
         @JavascriptInterface public boolean ready(){return peers.ready();}
@@ -490,7 +501,7 @@ public class Main extends Activity {
             }else error("answer","请重新核对答案");
         }
         @JavascriptInterface public void page(String name){
-            if(name!=null && name.matches("(home|review|desktop|confirm|settings|battery|estimate|meteredit|meterlog|meterclear|pair|sound|exit|question|finished|recent|inbox|computers|manage|linklog|forget)(-[0-9]{1,4})?"))screen=name;
+            if(name!=null && name.matches("(home|retryPage|review|desktop|confirm|settings|battery|estimate|meteredit|meterlog|meterclear|pair|sound|exit|question|finished|recent|inbox|computers|pcPicker|manage|linklog|forget)(-[0-9]{1,4})?"))screen=name;
         }
         @JavascriptInterface public void notifyRequest(){
             runOnUiThread(()->{if(visible){alerts++;playReminder(false,false);}});

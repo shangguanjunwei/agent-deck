@@ -80,6 +80,15 @@ final class ConnectionLog {
         try{add(row(System.currentTimeMillis(),event,network,"",-1,0));save();}
         catch(Exception ignored){}
     }
+    // Older companions only acknowledge known events. Keep repair diagnostics local.
+    synchronized void markRepair(boolean accepted){
+        if(closed)return;
+        try{
+            events.add(row(System.currentTimeMillis(),accepted?"wifi_retry":"wifi_blocked",network,"",-1,0));
+            if(events.size()>HISTORY)events.remove(0);
+            save();
+        }catch(Exception ignored){}
+    }
     synchronized void network(String net){
         network=net;mark("network");
     }
@@ -113,12 +122,13 @@ final class ConnectionLog {
             if(e instanceof SocketTimeoutException)return "timeout";
             if(e instanceof NoRouteToHostException||e instanceof UnknownHostException)return "route";
             if(e instanceof SSLException)result="tls";
-            else if(e instanceof SocketException){
+            else if(e instanceof SocketException||"android.system.ErrnoException".equals(e.getClass().getName())){
                 // Some Android versions wrap ECONNREFUSED and network errors in ConnectException.
                 // Only keep the category. The message itself can contain an address.
                 String msg=String.valueOf(e.getMessage()).toUpperCase(Locale.ROOT);
                 if(msg.contains("ECONNREFUSED")||msg.contains("CONNECTION REFUSED"))return "refused";
-                if(msg.contains("EHOSTUNREACH")||msg.contains("ENETUNREACH")||msg.contains("ENETDOWN"))return "route";
+                if(msg.contains("EHOSTUNREACH")||msg.contains("ENETUNREACH")||msg.contains("ENETDOWN")||
+                    msg.contains("NO ROUTE TO HOST")||msg.contains("NETWORK IS UNREACHABLE"))return "route";
                 if(msg.contains("ETIMEDOUT"))return "timeout";
                 if("io".equals(result)&&!(e instanceof ConnectException))result="reset";
             }else if(e instanceof EOFException&&"io".equals(result))result="reset";

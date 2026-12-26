@@ -2,6 +2,7 @@ package local.codex.deck;
 
 import android.content.*;
 import android.net.*;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import java.util.*;
 
@@ -72,6 +73,21 @@ final class LinkMonitor {
     }
     synchronized void mark(String what){
         if(!closed)for(ConnectionLog log:logs.values())log.mark(what);
+    }
+    synchronized boolean canReassociate(){
+        if(closed||Build.VERSION.SDK_INT>=29||!"wifi".equals(transport)||current==null)return false;
+        try{return current.equals(cm.getActiveNetwork())&&"wifi".equals(kind(cm.getNetworkCapabilities(current)));}
+        catch(RuntimeException ignored){return false;}
+    }
+    @SuppressWarnings("deprecation")
+    synchronized void repairWifi(){
+        if(!canReassociate())return;
+        boolean accepted=false;
+        try{
+            WifiManager wifi=app.getSystemService(WifiManager.class);
+            accepted=wifi!=null&&wifi.isWifiEnabled()&&wifi.reassociate();
+        }catch(RuntimeException ignored){}
+        for(ConnectionLog log:logs.values())log.markRepair(accepted);
     }
     synchronized void stale(String peer){
         ConnectionLog l=logs.get(peer);

@@ -65,6 +65,14 @@ header b{letter-spacing:-.04em;font-size:1.38em}
 #link{margin-left:1.2em;font-size:.88em;color:var(--warning);white-space:nowrap}
 #link:before,.label:before{content:"";display:inline-block;width:.54em;height:.54em;border-radius:50%;background:currentColor;margin-right:.55em;vertical-align:.12em}
 #link.ok{color:var(--brand)}
+#switchPC,#defaultPC{min-width:0;flex-shrink:1;padding:.62em .78em;white-space:nowrap}
+#switchPC{font-weight:600}
+#switchPC span,#defaultPC span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#switchPC svg,#defaultPC svg{width:1em;margin-left:.4em}
+#switchPC svg{transform:rotate(90deg)}
+#defaultPC{max-width:38%}
+#defaultPC span{color:var(--brand);margin-left:.7em}
+#computersTitle,#addPC,#computers .back{flex:none;white-space:nowrap}
 #clock{text-align:center;font:600 1.48em/1.2 var(--digits);letter-spacing:.025em;font-variant-numeric:tabular-nums}
 #setup{background:transparent;padding:.6em .45em .6em .7em;margin-left:.5em;color:var(--sub);min-width:3em;min-height:3em}
 #setup svg{width:1.66em;height:1.66em}
@@ -78,7 +86,15 @@ header b{letter-spacing:-.04em;font-size:1.38em}
 #empty{position:absolute;top:0;bottom:0;left:.7vw;right:.7vw;border-radius:1.2em;background:linear-gradient(150deg,var(--accent-panel),var(--panel));border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-direction:column}
 #empty svg{width:3em;height:3em;color:var(--brand);margin-bottom:1em}
 #empty b{font-size:1.32em}#empty span{margin-top:.6em;color:var(--muted)}
-/* Device identity stays next to both measurements. No selector, no focus stop. */
+#resumeRetry{margin-top:1.1em;padding:.75em 1.8em}
+#retryPage{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-gap:6vw;align-items:center;padding:0 7vw}
+.retryInfo svg{width:2.5em;height:2.5em;color:var(--warning);margin-bottom:.9em}
+.retryInfo h1{font-size:1.85em}
+.retryInfo p{color:var(--muted);margin-top:.7em;line-height:1.65}
+#retrySummary{color:var(--fg);font-size:1.12em}
+.retryActions{display:grid;grid-gap:4vh}
+.retryActions button{min-height:3.7em;font-size:1.18em;font-weight:600}
+/* Swiping the performance area switches computers independently of the session pager. */
 #pager{flex:none;margin-left:1vw}
 #metrics{flex:1;min-width:0;display:grid;grid-gap:1.4vw;grid-template-columns:repeat(2,minmax(0,1fr));font-size:.96em}
 #metrics.solo{grid-template-columns:100%}
@@ -87,20 +103,15 @@ header b{letter-spacing:-.04em;font-size:1.38em}
   grid-column-gap:1.25vw;background:var(--panel);color:var(--fg);border-radius:.87em;padding:.52em .9em;white-space:nowrap
 }
 .solo .meterTile{grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) minmax(0,1.8fr);grid-column-gap:2.6vw;padding-left:1.17em;padding-right:1.17em}
-.meterHost,.meterHost>div,.meterHost b,.meterHost span{min-width:0}
+.meterHost,.meterHost b,.meterHost span{min-width:0}
 .meterHost{line-height:1.26}
-.meterHost>div{display:flex;align-items:center}
 .meterHost b,.meterHost span{display:block;overflow:hidden;text-overflow:ellipsis}
 .meterHost b{font-weight:620}
-.meterHost small{flex-shrink:0;margin-left:.45em;font-size:.88em;color:var(--warning)}
-.meterHost small:empty{display:none}
 .meterHost span{color:var(--muted);font:500 .84em/1.24 var(--digits);text-align:left;letter-spacing:-.026em;margin-top:.21em;direction:rtl}
 .metric{display:grid;align-items:center;min-width:0;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1.35em .38em;grid-row-gap:.42em;font-variant-numeric:tabular-nums}
 .metric strong{font:650 1.06em var(--digits);color:var(--brand);text-align:right}
 .metric i{grid-column:1/-1;display:block;position:relative;width:100%;height:100%;border-radius:4em;background:var(--track);overflow:hidden}
 .metric i:after{position:absolute;display:block;content:"";width:100%;height:100%;background:var(--brand);border-radius:4em;transform-origin:left center;transform:scaleX(var(--value,0));transition:transform .72s cubic-bezier(.24,.73,.22,1)}
-.offline .metric,.offline .metric strong{color:var(--muted)}
-.offline .metric i:after{transition:none}
 .gb{display:none}
 .solo .ram{grid-template-columns:auto minmax(0,1fr) 3.2em}
 .solo .gb{display:block;overflow:hidden;color:var(--muted);font:500 .92em var(--digits);text-align:center}
@@ -113,7 +124,6 @@ header b{letter-spacing:-.04em;font-size:1.38em}
 .dense .meterTile{padding:.21em .65em .4em;grid-column-gap:.8vw;border-radius:.52em}
 .dense .metric{grid-template-rows:1.26em .23em;grid-row-gap:.13em;font-size:.94em}
 .dense .meterHost span{display:none}
-.dense .meterHost small{margin-left:.22em;font-size:.82em}
 #home.manyPC #pager .index,#home.crowdedPC #pager .index{min-width:3.58em}
 #home.crowdedPC #metrics.dense{font-size:.8em;grid-column-gap:.6vw}
 #home.crowdedPC .dense .meterTile{padding-left:.38em;padding-right:.38em;grid-column-gap:.49vw}
@@ -315,9 +325,19 @@ input{width:100%;display:block;user-select:text;-webkit-user-select:text;cursor:
 .scrollList{overflow-y:auto;overflow-x:hidden;min-height:0;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .scrollList::-webkit-scrollbar{width:.28em}
 .scrollList::-webkit-scrollbar-thumb{background:var(--track);border-radius:1em}
-#pcList,.messageList{padding:0 .48em 5vh 0}
-#pcList button,.messageFace{justify-content:flex-start;padding:.88em 1.35em;min-height:4.9em;min-width:0;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);touch-action:pan-y}
-#pcList button+button,.messageList button+button{margin-top:2vh}
+#pcList,#pcChoices,.messageList{padding:0 .48em 5vh 0}
+#pcList button,#pcChoices button,.messageFace{justify-content:flex-start;padding:.88em 1.35em;min-height:4.9em;min-width:0;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);touch-action:pan-y}
+#pcList button+button,#pcChoices button+button,.messageList button+button{margin-top:2vh}
+#pcChoices button[aria-pressed=true]{border-color:var(--brand);background:var(--accent-panel)}
+#pcChoices button[aria-pressed=true] svg{color:var(--brand);width:1.45em}
+#pcChoices small{white-space:nowrap}
+@media(max-width:620px){
+  #defaultPC{max-width:32%;font-size:.92em}
+  #computers .back,#computers #addPC{margin:0 .54em 0 0;padding:.55em .72em}
+  #computers #addPC{margin:0 0 0 .54em}
+  #switchPC{padding:.56em .55em}
+  #switchPC:not([hidden])+#link{margin-left:.5em}
+}
 .scrollList button>div,.messageFace>div{flex:1;min-width:0}
 .scrollList button b,.scrollList button div span{display:block;font-size:1.15em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scrollList button div span{font-size:.93em;margin-top:.38em;color:var(--muted)}

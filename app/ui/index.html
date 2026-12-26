@@ -30,7 +30,9 @@
   <header>
     <div class="row brand">
       <div id="logo"><svg id="pinMark" aria-hidden="true"><use xlink:href="#pin"/></svg><svg id="terminalMark" viewBox="0 0 32 32"><path d="M5 9l8 7-8 7m11-1h10"/></svg></div>
-      <b>Agent Deck</b><span id="link">连接中</span>
+      <b id="homeBrand">Agent Deck</b>
+      <button id="switchPC" hidden><span dir="auto"></span><svg><use xlink:href="#right"/></svg></button>
+      <span id="link">连接中</span>
     </div>
     <time id="clock"></time>
     <div class="row tools">
@@ -51,9 +53,13 @@
   </header>
   <div id="viewport" aria-label="会话分页">
     <div id="cards"></div>
-    <div id="empty"><svg viewBox="0 0 48 48"><rect x="3" y="6" width="42" height="30" rx="6"/><path d="M16 43h16M24 36v7M13 16l5 5-5 5m11 0h9"/></svg><b>正在连接电脑</b><span></span></div>
+    <div id="empty">
+      <svg viewBox="0 0 48 48"><rect x="3" y="6" width="42" height="30" rx="6"/><path d="M16 43h16M24 36v7M13 16l5 5-5 5m11 0h9"/></svg>
+      <b>正在连接电脑</b><span></span>
+      <button id="resumeRetry" class="primary" hidden>继续重连 100 次</button>
+    </div>
   </div>
-  <footer>
+  <footer hidden>
     <div id="metrics" role="list" aria-label="各台电脑的 CPU 和内存占用率"></div>
     <div id="pager" class="row" hidden>
       <button id="prev" class="nav" aria-label="上一页" disabled><svg><use xlink:href="#left"/></svg></button>
@@ -62,6 +68,18 @@
     </div>
   </footer>
 </main>
+<section class="screen framed" id="retryPage" hidden aria-labelledby="retryTitle">
+  <div class="retryInfo">
+    <svg><use xlink:href="#monitor"/></svg>
+    <h1 id="retryTitle">暂时连不上电脑</h1>
+    <p id="retrySummary"></p>
+    <p>请检查电脑上的 Codex 是否已打开，以及手机和电脑是否在同一局域网。</p>
+  </div>
+  <div class="retryActions">
+    <button id="pauseRetry">暂停重连</button>
+    <button id="moreRetry" class="primary">继续重连 100 次</button>
+  </div>
+</section>
 <section class="screen framed" id="settings" hidden aria-labelledby="settingsTitle">
   <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="settingsTitle">设置</h1><div class="push"></div><span class="muted" id="appVersion">Agent Deck</span></header>
   <div class="columns">
@@ -219,8 +237,12 @@
   </div>
 </section>
 <section class="screen framed" id="computers" hidden aria-labelledby="computersTitle">
-  <header><button class="back"><svg><use xlink:href="#left"/></svg>设置</button><h1 id="computersTitle">管理电脑</h1><div class="push"></div><span class="muted">同一局域网</span><button id="addPC" class="primary">＋ 添加电脑</button></header>
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>设置</button><h1 id="computersTitle">管理电脑</h1><div class="push"></div><button id="defaultPC">默认显示<span dir="auto"></span><svg><use xlink:href="#right"/></svg></button><button id="addPC" class="primary">＋ 添加电脑</button></header>
   <div id="pcList" class="scrollList"></div>
+</section>
+<section class="screen framed" id="pcPicker" hidden aria-labelledby="pcPickerTitle">
+  <header><button class="back"><svg><use xlink:href="#left"/></svg>返回</button><h1 id="pcPickerTitle">切换电脑</h1></header>
+  <div id="pcChoices" class="scrollList"></div>
 </section>
 <section class="screen framed" id="manage" hidden aria-labelledby="manageTitle">
   <header><button class="back"><svg><use xlink:href="#left"/></svg>电脑</button><h1 id="manageTitle">电脑详情</h1><div class="push"></div><span id="pcStatus" class="muted"></span><button id="viewLink" hidden><svg><use xlink:href="#pulse"/></svg>连接日志</button></header>

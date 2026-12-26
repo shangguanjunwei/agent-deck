@@ -14,6 +14,8 @@ import java.security.cert.X509Certificate;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import javax.net.ssl.*;
 
@@ -24,6 +26,9 @@ final class Peers {
     private final Sink sink;
     private final LinkMonitor links;
     private final int clientVersion;
+    private final BooleanSupplier repairAllowed;
+    private final AtomicInteger sending=new AtomicInteger();
+    private final Reconnect retry;
     private final LinkedHashMap<String,PC> list=new LinkedHashMap<>();
     private final ExecutorService pool=Executors.newCachedThreadPool();
     private final AtomicBoolean enrolling=new AtomicBoolean();
@@ -108,8 +113,10 @@ final class Peers {
             addr=ip;cert=c;fp=id(c.getEncoded());
         }
     }
-    Peers(SharedPreferences settings,Sink target,LinkMonitor monitor,int versionCode) throws Exception {
+    Peers(SharedPreferences settings,Sink target,LinkMonitor monitor,int versionCode,BooleanSupplier allowRepair) throws Exception {
         prefs=settings;sink=target;links=monitor;clientVersion=versionCode;
+        repairAllowed=allowRepair;
+        retry=new Reconnect(settings.getString("retry",""));
         // Only local records created by an explicit fingerprint check are trusted.
         JSONArray saved=new JSONArray(settings.getString("peers","[]"));
         for(int i=0;i<saved.length();i++){
@@ -137,20 +144,63 @@ final class Peers {
     // Bind the last known release to the paired certificate, even after a rename or IP change.
     private synchronized boolean acceptState(PC pc,String view,JSONObject data) throws Exception {
         if(closed||!view.equals(viewId)||list.get(pc.id)!=pc)return false;
+        if(!data.has("error")&&data.optJSONArray("items")!=null&&data.opt("now") instanceof Number){
+            if(retry.connected())publishRetry();
+        }else recordFailure(pc,false);
         String version=reportedVersion(data),key="pcVersion:"+pc.id;
         if(!version.isEmpty()&&!version.equals(prefs.getString(key,"")))prefs.edit().putString(key,version).apply();
         data.put("companionVersion",version);
         return true;
     }
+    synchronized String retryStatus(){return retry.snapshot().toString();}
+    private void publishRetry(){
+        JSONObject status=retry.snapshot();
+        prefs.edit().putString("retry",status.toString()).apply();
+        sink.send("retry",status);
+    }
+    synchronized boolean chooseRetry(boolean resume){
+        if(closed||viewId.isEmpty()||!retry.choose(resume))return false;
+        publishRetry();
+        return true;
+    }
+    private void recordFailure(PC pc,boolean unreachable){
+        if(!retry.failed(pc.id,list.size(),unreachable))return;
+        if(sending.get()==0&&!enrolling.get()&&repairAllowed.getAsBoolean()&&links.canReassociate()){
+            long now=System.currentTimeMillis();
+            if(retry.allowWifi(now,prefs.getLong("wifiRepairAt",0))){
+                prefs.edit().putLong("wifiRepairAt",now).apply();
+                links.repairWifi();
+            }
+        }
+        publishRetry();
+    }
+    private synchronized void failedPoll(PC pc,String view,ConnectionLog.Poll trace,Exception failure){
+        if(closed||!view.equals(viewId)||list.get(pc.id)!=pc)return;
+        issue("state",pc,null,"连接失败，请检查同一局域网下的电脑服务。");
+        recordFailure(pc,Reconnect.unreachable(trace,failure));
+    }
     synchronized String first(){return list.isEmpty()?"":list.values().iterator().next().addr;}
     synchronized PC get(String id){return list.get(id);}
     synchronized boolean ready(){return !list.isEmpty();}
+    synchronized String defaultPeer(){
+        String id=prefs.getString("defaultPeer","");
+        return list.containsKey(id)?id:"";
+    }
+    synchronized boolean setDefaultPeer(String id){
+        if(id==null||(!id.isEmpty()&&!list.containsKey(id)))return false;
+        prefs.edit().putString("defaultPeer",id).apply();
+        return true;
+    }
     synchronized void remove(String id){
         PC pc=list.remove(id);
         if(pc!=null){
             away(pc,viewId);
             links.forget(id);
-            prefs.edit().remove("pcVersion:"+id).apply();
+            retry.discardPartial();
+            if(list.isEmpty()&&retry.connected())publishRetry();
+            SharedPreferences.Editor edit=prefs.edit().remove("pcVersion:"+id);
+            if(id.equals(prefs.getString("defaultPeer","")))edit.remove("defaultPeer");
+            edit.apply();
             try{persist();}catch(Exception ignored){}
         }
     }
@@ -211,6 +261,7 @@ final class Peers {
                 synchronized(this){
                     if(closed)return;
                     list.put(pc.id,pc);persist();links.attach(pc.id);
+                    if(retry.connected())publishRetry();
                 }
                 proposal=null;
                 sink.send("pair",pc.fields(new JSONObject()));
@@ -267,12 +318,13 @@ final class Peers {
     }
     synchronized void background(){
         String previous=viewId;viewId="";
+        retry.discardPartial();
         for(PC pc:list.values())away(pc,previous);
     }
     synchronized void poll(JSONObject cursors){
         String view=viewId;
         if(closed||view.isEmpty())return;
-        for(PC pc:list.values())if(pc.polling.compareAndSet(false,true)){
+        for(PC pc:list.values())if(retry.canPoll(pc.id)&&pc.polling.compareAndSet(false,true)){
             JSONArray cursor=cursors==null?null:cursors.optJSONArray(pc.id);
             ConnectionLog log=links.attach(pc.id);
             pool.execute(()->{
@@ -290,7 +342,7 @@ final class Peers {
                     if(acceptState(pc,view,data))sink.send("state",pc.fields(data));
                 }catch(Exception e){
                     log.finish(trace,null,e,SystemClock.elapsedRealtime());
-                    if(view.equals(viewId))issue("state",pc,null,"连接失败，请检查同一局域网下的电脑服务。");
+                    failedPoll(pc,view,trace,e);
                 }
                 finally{pc.polling.set(false);}
             });
@@ -299,10 +351,11 @@ final class Peers {
     static String[] split(String route){
         return route!=null&&route.matches("[a-f0-9]{64}:[a-f0-9]{32}")?route.split(":",2):null;
     }
-    void respond(String type,String route,String value){
+    synchronized void respond(String type,String route,String value){
         String[] parts=split(route);
         PC pc=parts==null?null:get(parts[0]);
         if(closed||pc==null){issue(type,null,route,"这台电脑已移除");return;}
+        sending.incrementAndGet();
         pool.execute(()->{
             try{
                 JSONObject payload=new JSONObject().put("id",parts[1]);
@@ -313,6 +366,7 @@ final class Peers {
                 JSONObject data=perform(pc.addr,pc.factory,pc.cert,type,payload,pc.token);
                 if(!closed)sink.send(type,pc.fields(data).put("route",route));
             }catch(Exception e){issue(type,null,route,"无法核实送达，请查看原电脑");}
+            finally{sending.decrementAndGet();}
         });
     }
     synchronized void shutdown(){closed=true;proposal=null;pool.shutdownNow();}
