@@ -27,6 +27,7 @@ public class Main extends Activity {
     private final PhoneBattery phoneBattery=new PhoneBattery(reading->reply("battery",reading));
     private SharedPreferences prefs,completed;
     private volatile int onlinePCs,runningSessions,pendingActions,passiveNotices;
+    private volatile int dashboardScope,dashboardCards;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService sounds=Executors.newSingleThreadExecutor();
     private final ConcurrentMap<String,String> tones=new ConcurrentHashMap<>();
@@ -226,6 +227,7 @@ public class Main extends Activity {
             " vibrationsRequested="+vibrations+" mode="+alertMode().key+" volume="+alertVolume+
             " theme="+prefs.getString("skin","mint")+peerDiagnostics()+
             " online="+onlinePCs+" running="+runningSessions+" actionable="+pendingActions+" hints="+passiveNotices+
+            " homeScope="+dashboardScope+" homeCards="+dashboardCards+
             " questions="+questionAlerts+" sent="+answersSent+" delivered="+answersDelivered+
             " completions="+completions+" finishMode="+mode(true).key+" finishVolume="+finishVolume+
             " history="+pendingFinishes+" pinMode="+pinMode()+" obscuredFilter="+(web!=null&&web.getFilterTouchesWhenObscured())+
@@ -236,12 +238,15 @@ public class Main extends Activity {
         try{
             JSONArray list=new JSONArray(peers.summary());
             java.util.StringJoiner versions=new java.util.StringJoiner(",");
+            java.util.StringJoiner sessions=new java.util.StringJoiner(",");
             for(int i=0;i<list.length();i++){
+                String peer=list.getJSONObject(i).getString("peerId");
+                sessions.add(links.attach(peer).sessionCounts());
                 String version=list.getJSONObject(i).optString("lastVersion","");
                 versions.add(version.matches("[0-9]+([.][0-9]+){1,3}")?version:"-");
             }
             JSONObject retry=new JSONObject(peers.retryStatus());
-            return " paired="+list.length()+" lastVersions="+versions+
+            return " paired="+list.length()+" lastVersions="+versions+" peerSessions="+sessions+
                 " retry="+retry.optInt("rounds")+"/"+retry.optInt("limit")+
                 " retryPaused="+retry.optBoolean("paused")+" wifiTried="+retry.optBoolean("wifiTried");
         }catch(Exception ignored){return " paired=0";}
@@ -473,6 +478,9 @@ public class Main extends Activity {
         }
         @JavascriptInterface public void counts(int online,int running,int pending,int hints){
             onlinePCs=online;runningSessions=running;pendingActions=pending;passiveNotices=hints;
+        }
+        @JavascriptInterface public void dashboard(int scope,int cards){
+            dashboardScope=scope;dashboardCards=cards;
         }
         // Keep only a one-way reminder identifier in the local history.
         @JavascriptInterface public String noticeKey(String route){

@@ -148,13 +148,24 @@ function sourceLine(el,c){
 function isOnline(frame){
   return !!(frame&&frame.ok&&Date.now()-frame.at<9000);
 }
-function livePC(id){return !id?fresh():!!(fresh()&&isOnline(frames.get(id)));}
+function livePC(id){
+  if(!id)return fresh();
+  const f=frames.get(id);
+  return !!(fresh()&&isOnline(f)&&!f.retrying);
+}
+function activeCard(c){
+  return ['run','ask','reply','refreshing'].includes(c.status)||
+    (c.status==='quiet'&&c.source==='event'&&!!c.turn);
+}
 function registerFrame(x){
   if(!peers.has(x.peerId))return;
   const p=peers.get(x.peerId),id=p.peerId;
   const frame=frames.get(id)||{ok:false,at:0};
   if(x.error||!Array.isArray(x.items)||!Number.isFinite(x.now)){
-    frames.set(id,Object.assign(frame,{ok:false,pair:!!x.pair,message:x.error||'数据无效'}));
+    // Keep the last display only within its original freshness window. An
+    // unsuccessful poll never extends that window or keeps a decision live.
+    const retrying=x.transient===true&&!x.pair&&isOnline(frame);
+    frames.set(id,Object.assign(frame,{ok:retrying,retrying,pair:!!x.pair,message:x.error||'数据无效'}));
     aggregate();
     if(x.pair&&peers.size===1&&!['pair','manage','computers','pcPicker','forget'].includes(active)){
       pair('请用电脑端的新配对码更新连接。',id);
@@ -225,7 +236,15 @@ function aggregate(){
   const liveIDs=Array.from(peers.keys()).filter(id=>isOnline(frames.get(id)));
   const single=peers.size===1&&frames.get(liveIDs[0])||{};
   const merged=[];
-  liveIDs.forEach(id=>frames.get(id).items.forEach(c=>{c.computer=addressName(id);merged.push(c);}));
+  liveIDs.forEach(id=>{
+    const f=frames.get(id);
+    for(const item of f.items){
+      const c=f.retrying?Object.assign({},item,{status:activeCard(item)?'refreshing':item.status,
+        request:null,additional:[],hints:[]}):item;
+      c.computer=addressName(id);
+      merged.push(c);
+    }
+  });
   const rank={ask:0,reply:1,run:2,quiet:3,done:4,stop:4,failed:4};
   merged.sort((a,b)=>((rank[a.status]||0)-(rank[b.status]||0))||b.change-a.change||a.id.localeCompare(b.id));
   data={items:merged,trust:single.trust,relay:single.relay,liveIDs};
@@ -266,6 +285,7 @@ function buttonRow(title,subtitle,badge,action){
 function pcState(id){
   const f=frames.get(id);
   if(!isOnline(f))return f&&f.pair?'需配对':f?'已断开':'连接中';
+  if(f.retrying)return '正在重试';
   if(!f.relay)return '只读';
   return f.trust==='trusted'?'问答与审批':'问答已开启';
 }
@@ -394,11 +414,15 @@ function paintLink(reset=false){
     const el=document.createElement('div');el.className='linkRow';el.setAttribute('role','listitem');
     const stamp=document.createElement('span'),action=document.createElement('b'),detail=document.createElement('div');
     stamp.textContent=pad(date.getMonth()+1)+'/'+pad(date.getDate())+'  '+date.toTimeString().slice(0,8);
-    action.textContent=linkNames[e.e]||'状态更新';
+    action.textContent=e.e==='sessions'?'电脑上报会话':linkNames[e.e]||'状态更新';
     if(['stale','failed','slow','stalled'].includes(e.e))action.className='warn';
     if(['recovered','first'].includes(e.e))action.className='good';
     const info=[netNames[e.n],stepNames[e.s],errNames[e.c],e.h?'HTTP '+e.h:'',
       e.d!=null?linkSpan(e.d):'',e.a?'失败 '+e.a+' 次':''];
+    if(e.e==='sessions'&&/^\d+\/\d+\/\d+\/\d+$/.test(e.counts)){
+      const [running,waiting,uncertain,total]=e.counts.split('/');
+      info.push('运行 '+running+' · 待处理 '+waiting+' · 待核实 '+uncertain+' · 共 '+total);
+    }
     detail.textContent=info.filter(Boolean).join(' · ');
     if(e.r){
       const code=document.createElement('small');code.textContent='#'+e.r;
@@ -974,7 +998,7 @@ function makeCard(c){
     '<div><div class="id" dir="auto"></div><div class="pcIP" dir="ltr"></div></div></div>';
   const [label,addr]=cardSource(c);
   card.querySelector('.name').textContent=c.name||'未命名会话';
-  card.querySelector('.label').textContent=statusName[c.status]||'未知';
+  card.querySelector('.label').textContent=c.status==='refreshing'?'正在重试':statusName[c.status]||'未知';
   card.querySelector('.id').textContent=label;
   card.querySelector('.pcIP').textContent=addr;
   const extra=card.querySelector('.extra');
@@ -988,7 +1012,7 @@ function makeCard(c){
     extra.classList.add('expiry');
     extra.textContent=remainingHint(c);
   }else{
-    extra.textContent=c.status==='run'?(c.step||''):c.status==='quiet'?'5 分钟未更新':c.status==='failed'?'请检查电脑':'';
+    extra.textContent=c.status==='run'?(c.step||''):c.status==='quiet'?'等待状态更新':c.status==='failed'?'请检查电脑':'';
   }
   return card;
 }
@@ -1061,7 +1085,7 @@ function paintHome(){
   const visibleItems=shownPeer?data.items.filter(c=>c.peer===shownPeer):data.items;
   const running=visibleItems.filter(c=>c.status==='run'&&!c.request);
   // Waiting is an active state. Keep the tile even while a question is deferred.
-  items=runningOnly?visibleItems.filter(c=>['run','ask','reply'].includes(c.status)):visibleItems;
+  items=runningOnly?visibleItems.filter(activeCard):visibleItems;
   total=Math.max(1,Math.ceil(items.length/3));
   const old=page;page=clamp(page,0,total-1);
   $('counts').textContent=running.length+' 运行中'+(runningOnly?'':'    '+items.length+' 会话');
@@ -1083,6 +1107,10 @@ function paintHome(){
   }else if(page!==old)position(false);
   pendingLabel();
   updateTimers();
+  if(app&&app.dashboard){
+    const scope=shownPeer?Array.from(peers.keys()).indexOf(shownPeer)+1:0;
+    app.dashboard(scope,$('cards').querySelectorAll('.card').length);
+  }
 }
 function updateTimers(){
   if(!online)return;
@@ -1116,6 +1144,9 @@ function pendingLabel(){
   $('pending').querySelector('span').textContent=n+label;
   if(active==='inbox'&&!document.hidden)paintInbox(batch);
   $('resumeRetry').hidden=online||!retryState.paused;
+  const elsewhere=shownPeer&&data?data.items.filter(c=>c.peer!==shownPeer&&activeCard(c)).length:0;
+  $('showOtherPCs').hidden=!elsewhere||!!items.length;
+  if(elsewhere&&!items.length)$('showOtherPCs').textContent='查看其他电脑的 '+elsewhere+' 个会话';
   if(items.length)return;
   if(!online&&(retryState.rounds||retryState.limit===100)){
     $('empty').querySelector('b').textContent=retryState.paused?'已暂停重连':'正在重新连接电脑';
@@ -1123,10 +1154,11 @@ function pendingLabel(){
     return;
   }
   $('empty').querySelector('b').textContent=!online?'等待连接电脑':n?'有 '+n+' 项待处理':
-    runningOnly?'暂无运行中的会话':'暂无本地会话';
+    shownPeer&&runningOnly?'这台电脑暂无运行中的会话':runningOnly?'暂无运行中的会话':'暂无本地会话';
   $('empty').querySelector('span').textContent=!online?'请检查电脑服务和局域网连接':
-    n&&app?'点上方铃铛继续处理':'新会话运行时会自动显示在这里';
+    elsewhere?'':n&&app?'点上方铃铛继续处理':'新会话运行时会自动显示在这里';
 }
+$('showOtherPCs').onclick=()=>selectComputer('',false);
 
 // A notification is tied to the individual request, never to the order of the sessions.
 let sequence=0;

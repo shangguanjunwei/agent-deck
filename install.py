@@ -13,7 +13,7 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parent
 MARKER = '.agent-deck-managed'
-VERSION = '0.17.2'
+VERSION = '0.17.3'
 RUNTIME = (
     'approval_window.py ask.py check_hooks.py codex_process.py companion.py connection_log.py '
     'deck.py deck_mcp.py desktop.py follow.py handoff.py install_skill.py link_service.py link_state.py '
@@ -185,13 +185,57 @@ def deploy(dest, upgrade, info):
             shutil.rmtree(stage)
 
 
+def session_report(title):
+    """Compare reports for the paired account using local, read-only data."""
+    from collections import Counter
+    sys.path.insert(0, str(SOURCE / 'app'))
+    import deck
+    import link_state
+    cfg = link_state.read(link_state.CONFIG)
+    if not cfg.get('home') or not deck.ANCHOR:
+        raise ValueError('未找到当前用户的 Agent Deck 配对账户。')
+    deck.HOME = Path(cfg['home']).expanduser().resolve()
+    deck.DB = deck.HOME / 'state_5.sqlite'
+    deck.HISTORY = deck.HOME / 'thread_history_1.sqlite'
+    rows = deck.rows()
+    exported = deck.snapshot(native=False, client_version=23)
+    cards = {c['id']: c for c in exported['items']}
+    counts = Counter()
+    different = Counter()
+    matches = []
+    for tid, name, heading, path, *_ in rows:
+        if title and title.casefold() not in (name or heading or '').casefold():
+            continue
+        card = cards.get(deck.key(tid), {})
+        status = card.get('status', 'absent')
+        counts[status] += 1
+        try:
+            marker = deck.inspect(path)
+        except (OSError, TypeError):
+            marker = {}
+        lifecycle = marker.get('status', 'unavailable')
+        turn = marker.get('turn')
+        agrees = bool(turn) and card.get('turn') == deck.key(tid + '/' + turn)
+        if turn and (not agrees or status != lifecycle and not (lifecycle == 'run' and status in ('reply','quiet'))):
+            different[status + '/' + lifecycle] += 1
+        if title:
+            matches.append(dict(snapshot=status, source=card.get('source'), lifecycle=lifecycle,
+                                same_turn=agrees if turn else None, start=card.get('start'), end=card.get('end')))
+    result = dict(account_sessions=len(rows), selected=sum(counts.values()), states=dict(counts),
+                  history_ready=exported.get('historyReady'), snapshot_event_differences=dict(different))
+    if title:
+        result['matches'] = matches
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 def main():
     if sys.version_info < (3,9):
         raise ValueError('请使用 Python 3.9 或更高版本。')
     os.umask(0o077)
     parser = argparse.ArgumentParser(description='Agent Deck 用户级安装与管理')
     parser.add_argument('action', nargs='?', default='check',
-                        choices=('check','install','pair','status','menu','disable','open'))
+                        choices=('check','install','pair','status','sessions','menu','disable','open'))
+    parser.add_argument('--title', help='会话诊断时按可见会话标题的一部分筛选')
     parser.add_argument('--target', type=Path, help='固定安装目录，包含 app 子目录')
     parser.add_argument('--ip', help='指定手机所在局域网的本机 IPv4 地址')
     parser.add_argument('--account', type=int, help='首次安装有多个 Codex 账户时选择本机显示的序号')
@@ -199,9 +243,14 @@ def main():
     parser.add_argument('--no-pair', action='store_true', help='首次配对留给本机终端')
     parser.add_argument('--upgrade', action='store_true', help='在原目录升级，保留旧版目录备份')
     args = parser.parse_args()
+    if args.title is not None and args.action != 'sessions':
+        parser.error('--title 只用于 sessions。')
     if args.action not in ('install','check') and any((
             args.ip, args.account is not None, args.monitor_only, args.no_pair, args.upgrade)):
         parser.error('安装选项只能与 install 或 check 一起使用。')
+    if args.action == 'sessions':
+        session_report(args.title)
+        return 0
     raw = args.target or (SOURCE if (SOURCE / MARKER).is_file() else default_directory())
     if raw.expanduser().is_symlink():
         raise ValueError('请勿选择符号链接作为安装目录。')
@@ -242,7 +291,7 @@ def main():
 if __name__ == '__main__':
     try:
         sys.exit(main())
-    except (OSError,ValueError) as exc:
+    except (OSError,ValueError,sqlite3.Error) as exc:
         sys.exit(str(exc))
     except KeyboardInterrupt:
         sys.exit(130)

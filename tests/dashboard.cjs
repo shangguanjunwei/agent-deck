@@ -40,7 +40,7 @@ async function test(browser) {
       const pc = pcs[i], now = Math.floor(Date.now()/1000);
       if (kind === 'off') return receive('state', {peerId: pc.peerId, error: 'offline'});
       const item = {id: 'd'.repeat(24), turn: 'e'.repeat(24), name: ['查看项目进度', '验证安装流程', '整理工作记录'][i],
-        start: now - 121, change: now, status: kind};
+        start: now - 121, change: now, status: kind, source: kind==='quiet'?'event':'turn'};
       if (kind === 'ask') item.request = {id: 'f'.repeat(32), kind: '命令', text: '测试审批', expires: now + 1800};
       receive('state', {...pc, now, companionVersion: '0.13.1', items: [item], metrics: {cpu: 31+i, ram: 54+i},
         relay: true, trust: 'trusted', historyReady: true, completed: []});
@@ -74,6 +74,8 @@ async function test(browser) {
   assert.equal(await count(), '已连接 2 台');
   await page.evaluate(() => statePC(1, 'ask'));
   assert.deepEqual(await page.evaluate(() => [active, current.card.peer[0]]), ['review', 'b']);
+  await page.evaluate(() => receive('state',{peerId:'b'.repeat(64),error:'timeout',transient:true}));
+  assert.deepEqual(await page.evaluate(() => [active,requests().length,livePC('b'.repeat(64))]), ['home',0,false]);
   await page.evaluate(() => { statePC(1); statePC(2, 'off'); });
   assert.deepEqual(await labels(), ['工作 Mac']);
   await page.reload();
@@ -117,6 +119,19 @@ async function test(browser) {
   await page.tap('#defaultPC');
   await choose(0);
   assert.equal(await page.evaluate(() => localStorage.getItem('default')), '');
+  await page.evaluate(() => { show('home');statePC(0,'done');statePC(1);selectComputer('a'.repeat(64),false); });
+  assert.equal(await page.locator('#showOtherPCs').isVisible(),true);
+  await page.tap('#showOtherPCs');
+  assert.ok((await cardNames()).includes('验证安装流程'));
+  await page.evaluate(() => receive('state',{peerId:'b'.repeat(64),error:'timeout',transient:true}));
+  assert.ok((await cardNames()).includes('验证安装流程'));
+  assert.equal(await page.locator('.card.refreshing').count(),1);
+  await page.evaluate(() => { frames.get('b'.repeat(64)).at-=10000;tick(); });
+  assert.ok(!(await cardNames()).includes('验证安装流程'));
+  await page.evaluate(() => statePC(1,'quiet'));
+  assert.equal(await page.locator('.card.quiet').count(),1);
+  await page.evaluate(() => statePC(1,'done'));
+  assert.ok(!(await cardNames()).includes('验证安装流程'));
   assert.deepEqual(errors, []);
   console.log('PASS online filtering, desktop selection, cross-PC approval, fallback, swipe and retry prompts');
 }

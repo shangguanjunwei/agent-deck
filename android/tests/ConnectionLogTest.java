@@ -36,6 +36,8 @@ public class ConnectionLogTest {
         int before=writes;
         next(a,6000,true);next(a,8500,true);
         assert writes==before;
+        assert a.sessionCounts().equals("0/0/0/0");
+        assert new ConnectionLog(x->{} ,local,"wifi").sessionCounts().equals(a.sessionCounts());
         assert ConnectionLog.cause(new ConnectException("ECONNREFUSED"),0).equals("refused");
         assert ConnectionLog.cause(new NoRouteToHostException(),0).equals("route");
         assert ConnectionLog.cause(new SSLHandshakeException("x").initCause(new CertificateException("secret")),0).equals("certificate");

@@ -176,7 +176,13 @@ final class Peers {
     }
     private synchronized void failedPoll(PC pc,String view,ConnectionLog.Poll trace,Exception failure){
         if(closed||!view.equals(viewId)||list.get(pc.id)!=pc)return;
-        issue("state",pc,null,"连接失败，请检查同一局域网下的电脑服务。");
+        String cause=ConnectionLog.cause(failure,trace==null?0:trace.http);
+        boolean transientFailure=Arrays.asList("route","timeout","reset","io").contains(cause)
+            &&failure instanceof IOException&&(trace==null||trace.http==0);
+        try{
+            sink.send("state",pc.fields(new JSONObject().put("error","连接失败，请检查同一局域网下的电脑服务。")
+                .put("transient",transientFailure)));
+        }catch(Exception ignored){}
         recordFailure(pc,Reconnect.unreachable(trace,failure));
     }
     synchronized String first(){return list.isEmpty()?"":list.values().iterator().next().addr;}

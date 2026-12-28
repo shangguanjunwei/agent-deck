@@ -4,12 +4,12 @@
 
 ## 安装与覆盖升级
 
-1. 需要 Android 8.0（API 26）或以上和可用的系统 WebView。下载 [Agent Deck 0.17.2 APK](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-0.17.2.apk)，可用 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 核对文件。
+1. 需要 Android 8.0（API 26）或以上和可用的系统 WebView。下载 [Agent Deck 0.17.3 APK](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-0.17.3.apk)，可用 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 核对文件。
 2. 从文件管理器打开 APK，按系统提示完成安装。如果已经固定屏幕，先在「设置 → 验证并退出」按手机系统提示解除固定。锁屏密码只在手机系统界面输入。
-3. 应用包名为 `local.codex.deck`，本版 `versionCode` 为 `22`。已有相同包名和相同签名且版本较低时可覆盖安装。保留旧数据前不要先卸载。遇到签名冲突，先核对下载来源与旧版证书。
+3. 应用包名为 `local.codex.deck`，本版 `versionCode` 为 `23`。已有相同包名和相同签名且版本较低时可覆盖安装。保留旧数据前不要先卸载。遇到签名冲突，先核对下载来源与旧版证书。
 4. 在「设置 → 管理电脑 → 添加电脑」里按[电脑端配对流程](INSTALL.md)连接。已配对的电脑无需重复添加。若旧版只使用过预设电脑且未保存配对记录，请在电脑端打开配对窗口后重新连接。
 
-使用 Android SDK 的 `apksigner verify --verbose --print-certs AgentDeck-0.17.2.apk` 可查看 APK 的签名证书。本版发布证书的 SHA-256 如下。
+使用 Android SDK 的 `apksigner verify --verbose --print-certs AgentDeck-0.17.3.apk` 可查看 APK 的签名证书。本版发布证书的 SHA-256 如下。
 
 ```text
 c19a38a9b757534f0ca326eb57844798a2244d7d140baf93bd689f2198230dc6
@@ -41,6 +41,10 @@ c19a38a9b757534f0ca326eb57844798a2244d7d140baf93bd689f2198230dc6
 
 ## 连接中断时
 
+若电脑在线、Codex 仍在执行而手机没有对应卡片，在那台电脑的新版仓库或解压目录运行 `python3 -IB -X utf8 install.py sessions --title "标题片段"`。Windows 可用 `py -3 -IB -X utf8 install.py sessions --title "标题片段"`。命令读取配对账户在本地保存的会话状态与最近的执行事件，显示匹配数量、两边的状态以及开始和结束时间（Unix 秒）。省略标题可查看汇总。
+
+首页筛选单台电脑且没有活动会话时，可以点「查看其他电脑的会话」。一次临时网络错误会把最近成功刷新的活动卡片标为「正在重试」，从上次成功刷新起最多保留 9 秒，期间暂停该电脑的审批。电脑只收到开始事件、长时间没有状态更新时，卡片标为「待核实」。在「管理电脑 → 选择电脑 → 连接日志」可按时间查看这台电脑上报的运行、待处理、待核实与总会话数。
+
 只要一台电脑在线，手机就会继续轮询其他已配对的电脑。所有电脑都离线后，手机把每台电脑各试一次算作一轮。连续失败 30 轮后，手机暂停刷新并整屏提示。每次点「继续重连 100 次」都会开启新的一组 100 轮。选择暂停后，点首页的「继续重连 100 次」可以恢复。任何一台电脑成功响应后，下次断线从 30 轮重新开始。
 
 Android 8 和 9 上，如果前台应用通过 Wi-Fi 连续 6 轮无法连接任何一台电脑，且没有正在提交的审批或回答，会尝试让系统重新连接当前接入点。每次断线最多尝试一次，两次至少间隔 15 分钟。系统可能短暂中断手机上其他应用的网络。证书错误、认证失败和连接被拒绝不会触发这项操作。是否受理可在电脑详情的「连接日志」中查看。Android 10 及以上使用常规连接重试，必要时在系统设置里重新连接 Wi-Fi。
@@ -55,7 +59,7 @@ Android 8 和 9 上，如果前台应用通过 Wi-Fi 连续 6 轮无法连接任
 python3 -IB scripts/build_android.py
 ```
 
-未提供签名材料时，输出 `dist/AgentDeck-0.17.2-unsigned.apk`。该文件需要签名后才能安装。脚本使用本地 `aapt2`、`javac`、D8 和 apksigner，不需要 Gradle 或在线获取构建依赖。
+未提供签名材料时，输出 `dist/AgentDeck-0.17.3-unsigned.apk`。该文件需要签名后才能安装。脚本使用本地 `aapt2`、`javac`、D8 和 apksigner，不需要 Gradle 或在线获取构建依赖。
 
 运行原生 JVM 测试时用 `--test-json` 指定本机提供的 `org.json` 兼容 JAR。使用自己的密钥签名时，密钥库和口令文件均应存放在仓库外。以下路径为例，按自己的环境替换。
 

@@ -86,7 +86,8 @@ header b{letter-spacing:-.04em;font-size:1.38em}
 #empty{position:absolute;top:0;bottom:0;left:.7vw;right:.7vw;border-radius:1.2em;background:linear-gradient(150deg,var(--accent-panel),var(--panel));border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-direction:column}
 #empty svg{width:3em;height:3em;color:var(--brand);margin-bottom:1em}
 #empty b{font-size:1.32em}#empty span{margin-top:.6em;color:var(--muted)}
-#resumeRetry{margin-top:1.1em;padding:.75em 1.8em}
+#resumeRetry,#showOtherPCs{margin-top:1.1em;padding:.75em 1.8em}
+.card.refreshing{border-color:var(--warning)}
 #retryPage{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-gap:6vw;align-items:center;padding:0 7vw}
 .retryInfo svg{width:2.5em;height:2.5em;color:var(--warning);margin-bottom:.9em}
 .retryInfo h1{font-size:1.85em}

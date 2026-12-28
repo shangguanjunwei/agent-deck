@@ -28,6 +28,7 @@ final class ConnectionLog {
     private long previousStart=-1,lastGood=-1,lastGoodWall=0,lastGoodMs=0,firstBad,lastErrorAt,lastSlow=-1;
     private String lastId="",lastTransport="";
     private int attempts;
+    private String previousCounts="";
     private boolean closed;
 
     ConnectionLog(Store store,String saved,String net){
@@ -38,6 +39,7 @@ final class ConnectionLog {
                 JSONObject data=new JSONObject(saved);
                 restore(data.optJSONArray("events"),events,HISTORY);
                 restore(data.optJSONArray("outbox"),outbox,OUTBOX);
+                for(JSONObject event:events)if("sessions".equals(event.optString("e")))previousCounts=event.optString("counts");
             }
         }catch(Exception ignored){}
         mark("start");
@@ -93,6 +95,26 @@ final class ConnectionLog {
         network=net;mark("network");
     }
     synchronized void close(){closed=true;}
+    synchronized String sessionCounts(){return previousCounts.isEmpty()?"-":previousCounts;}
+    private boolean recordSessions(JSONObject response,long wall) throws Exception{
+        int running=0,waiting=0,uncertain=0;
+        JSONArray items=response.getJSONArray("items");
+        for(int i=0;i<items.length();i++){
+            JSONObject card=items.optJSONObject(i);
+            if(card==null)continue;
+            switch(card.optString("status")){
+                case "run":running++;break;
+                case "ask":case "reply":waiting++;break;
+                case "unknown":case "quiet":uncertain++;break;
+            }
+        }
+        String counts=running+"/"+waiting+"/"+uncertain+"/"+items.length();
+        if(counts.equals(previousCounts))return false;
+        previousCounts=counts;
+        events.add(row(wall,"sessions",network,"",-1,0).put("counts",counts));
+        if(events.size()>HISTORY)events.remove(0);
+        return true;
+    }
     synchronized String view(){
         try{
             return new JSONObject().put("events",new JSONArray(events)).put("n",network)
@@ -142,7 +164,7 @@ final class ConnectionLog {
             boolean good=failure==null&&p.http==200&&response!=null&&!response.has("error")&&
                 response.optJSONArray("items")!=null&&response.has("now");
             if(good){
-                boolean changed=false;
+                boolean changed=recordSessions(response,wall);
                 if(!p.batch.isEmpty()&&p.rid.equals(response.optString("linkAck"))){
                     outbox.removeAll(p.batch);
                     changed=true;
