@@ -211,7 +211,7 @@ def setup(relay,auto_pair=True):
 
 def status():
     s=state.summary()
-    print('Agent Deck 0.13.1 · '+('已启用联动' if s['enabled'] else '未启用联动'))
+    print('Agent Deck 0.13.2 · '+('已启用联动' if s['enabled'] else '未启用联动'))
     print('手机  '+('在线' if s['online'] else '已配对，暂时离线' if s['paired'] else '未配对'))
     print('服务  '+('已启动' if s['ready'] else '启动中' if s['running'] else '已停止'))
     if s['running']:

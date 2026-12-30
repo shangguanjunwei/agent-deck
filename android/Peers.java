@@ -181,7 +181,7 @@ final class Peers {
             &&failure instanceof IOException&&(trace==null||trace.http==0);
         try{
             sink.send("state",pc.fields(new JSONObject().put("error","连接失败，请检查同一局域网下的电脑服务。")
-                .put("transient",transientFailure)));
+                .put("transient",transientFailure).put("fault",cause)));
         }catch(Exception ignored){}
         recordFailure(pc,Reconnect.unreachable(trace,failure));
     }
@@ -330,6 +330,7 @@ final class Peers {
     synchronized void poll(JSONObject cursors){
         String view=viewId;
         if(closed||view.isEmpty())return;
+        boolean activeOnly=cursors!=null&&cursors.optBoolean("activeOnly");
         for(PC pc:list.values())if(retry.canPoll(pc.id)&&pc.polling.compareAndSet(false,true)){
             JSONArray cursor=cursors==null?null:cursors.optJSONArray(pc.id);
             ConnectionLog log=links.attach(pc.id);
@@ -337,12 +338,18 @@ final class Peers {
                 ConnectionLog.Poll trace=null;
                 try{
                     JSONObject body=new JSONObject().put("version",clientVersion).put("viewId",view);
+                    if(activeOnly)body.put("activeOnly",true);
                     if(cursor!=null&&cursor.length()==2&&cursor.optLong(0,0)>0&&
                        cursor.optString(1,"?").matches("([a-f0-9]{24})?"))
                         body.put("historyAfter",new JSONArray().put(cursor.getLong(0)).put(cursor.getString(1)));
                     trace=log.begin(body,SystemClock.elapsedRealtime());
                     JSONObject data=perform(pc.addr,pc.factory,pc.cert,"state",body,pc.token,trace);
+                    // A busy Codex database can temporarily return 503 on an authenticated link.
+                    // A failed poll must never refresh a lease or leave a decision actionable.
+                    if(trace.http==503&&data.has("error"))data.put("transient",true);
+                    data.put("refreshMs",SystemClock.elapsedRealtime()-trace.began);
                     log.finish(trace,data,null,SystemClock.elapsedRealtime());
+                    if(data.has("error"))data.put("fault",log.lastResult());
                     trace=null;
                     data.remove("linkAck");
                     if(acceptState(pc,view,data))sink.send("state",pc.fields(data));

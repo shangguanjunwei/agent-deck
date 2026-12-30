@@ -86,6 +86,20 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assertFalse(self.root.exists())
 
+    def test_session_diagnostics_redact_sql_errors(self):
+        self.fixture()
+        self.invoke('install', '--no-pair')
+        report=json.loads(self.invoke('sessions'))
+        self.assertIn('history_access',report['issues'])
+        self.assertFalse(report['history_ready'])
+        self.assertNotIn('private title',str(report))
+        with sqlite3.connect(self.db) as db:
+            db.execute('alter table threads rename to private_name')
+        error=self.invoke('sessions',ok=False)
+        self.assertIn('index_schema',error)
+        self.assertNotIn('no such table',error)
+        self.assertNotIn('private_name',error)
+
     def test_owned_install_replay_disable_and_other_settings(self):
         self.fixture(2)
         first = self.invoke('install', '--no-pair', '--account', '2', '--monitor-only')

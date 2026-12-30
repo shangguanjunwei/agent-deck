@@ -28,7 +28,7 @@ final class ConnectionLog {
     private long previousStart=-1,lastGood=-1,lastGoodWall=0,lastGoodMs=0,firstBad,lastErrorAt,lastSlow=-1;
     private String lastId="",lastTransport="";
     private int attempts;
-    private String previousCounts="";
+    private String previousCounts="",lastResult="-";
     private boolean closed;
 
     ConnectionLog(Store store,String saved,String net){
@@ -96,6 +96,7 @@ final class ConnectionLog {
     }
     synchronized void close(){closed=true;}
     synchronized String sessionCounts(){return previousCounts.isEmpty()?"-":previousCounts;}
+    synchronized String lastResult(){return lastResult;}
     private boolean recordSessions(JSONObject response,long wall) throws Exception{
         int running=0,waiting=0,uncertain=0;
         JSONArray items=response.getJSONArray("items");
@@ -108,7 +109,8 @@ final class ConnectionLog {
                 case "unknown":case "quiet":uncertain++;break;
             }
         }
-        String counts=running+"/"+waiting+"/"+uncertain+"/"+items.length();
+        int total=Math.max(items.length(),response.optInt("totalSessions",items.length()));
+        String counts=running+"/"+waiting+"/"+uncertain+"/"+total;
         if(counts.equals(previousCounts))return false;
         previousCounts=counts;
         events.add(row(wall,"sessions",network,"",-1,0).put("counts",counts));
@@ -164,6 +166,7 @@ final class ConnectionLog {
             boolean good=failure==null&&p.http==200&&response!=null&&!response.has("error")&&
                 response.optJSONArray("items")!=null&&response.has("now");
             if(good){
+                lastResult="ok";
                 boolean changed=recordSessions(response,wall);
                 if(!p.batch.isEmpty()&&p.rid.equals(response.optString("linkAck"))){
                     outbox.removeAll(p.batch);
@@ -189,6 +192,7 @@ final class ConnectionLog {
                 }
                 attempts++;
                 String reason="decode".equals(p.step)&&p.http==200?"invalid":cause(failure,p.http);
+                lastResult=p.http==503?"unavailable":reason;
                 String step=("tls".equals(reason)||"certificate".equals(reason)||failure instanceof SSLHandshakeException)?"tls":p.step;
                 String signature=network+step+reason+p.http;
                 if(attempts<=3||!signature.equals(previousError)||elapsed-lastErrorAt>=60000){

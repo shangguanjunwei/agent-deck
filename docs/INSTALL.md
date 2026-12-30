@@ -18,7 +18,7 @@
 
 ## 2. 检查环境
 
-下载并完整解压 [电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.17.3.zip)，或克隆仓库。核对 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 时，macOS 用 `shasum -a 256 文件名`，Linux 用 `sha256sum 文件名`，Windows PowerShell 用 `Get-FileHash 文件名 -Algorithm SHA256`。
+下载并完整解压 [电脑端 ZIP](https://github.com/shangguanjunwei/agent-deck/raw/refs/heads/main/downloads/AgentDeck-Setup-0.18.0.zip)，或克隆仓库。核对 [SHA256SUMS](https://github.com/shangguanjunwei/agent-deck/blob/main/downloads/SHA256SUMS) 时，macOS 用 `shasum -a 256 文件名`，Linux 用 `sha256sum 文件名`，Windows PowerShell 用 `Get-FileHash 文件名 -Algorithm SHA256`。
 
 进入含 `install.py` 的目录。下文的 `python3` 在 Windows 可换为 `py -3` 或 `python`。
 
@@ -138,6 +138,8 @@ macOS 双击安装目录中的 `Codex-Terminal.command`，Linux 运行 `sh Codex
 
 ### 原路径升级
 
+手机 0.18.0 可继续连接 0.13.1，允许逐台升级。电脑端 0.13.2 在手机只看活动会话时精简返回的卡片，保留审批、问答和独立的完成记录。旧手机仍会收到完整列表。
+
 升级前可以在手机「设置 → 管理电脑」对照各台电脑正在运行的版本与 [README](../README.md) 中的电脑端版本。显示「上次」时，先让该电脑连接再核对。手机端和电脑端独立编号，无需为保持数字一致而升级。
 
 先处理完所有审批，在独立本机终端操作，完全退出相关 Codex 进程。不要在正在升级的会话里强制结束自己。下载新包，解压到与原程序目录分开的临时目录。保留 `~/.codex-deck` 和原程序路径。
@@ -164,11 +166,14 @@ python3 -IB -X utf8 install.py status
 | --- | --- |
 | 找不到本地会话 | 检查用户和 `CODEX_HOME`。确认存在 `state_5.sqlite`，已打开未归档的本地主会话。只在云端或别的系统用户下的记录不会自动同步。 |
 | 任务状态不完整 | 核对是否选对账户。程序会利用 `thread_history_1.sqlite` 与本地会话记录判断轮次。版本、存储结构或记录缺失都可能影响结果。 |
+| 电脑返回 HTTP 503 | 从这台电脑的安装目录运行 `python3 -IB -X utf8 install.py sessions`，Windows 用 `py -3 -IB -X utf8 install.py sessions`。菜单 8 可查当时的错误类别。服务的应答说明网络已通，先排查本机数据读取。 |
 | 电脑已配对，手机仍显示离线 | 先看 `status` 是否显示服务已启动。Codex 退出、电脑睡眠、锁屏后 Wi-Fi 暂停、访客网络隔离和 VPN 路由都可能中断连接。分别检查两端连接记录的同一时间点。 |
 | 连不上 TCP 18765 | 检查电脑当前 IPv4 地址、本机防火墙和路由器的设备隔离。仅在可信局域网允许此程序的必要通信。不要关闭防火墙或在路由器开放公网端口。 |
 | IP 地址变了 | 重新选择正确网卡，菜单 `P` 生成配对信息，在手机对原电脑重新配对。指纹意外变化时先核实电脑身份。 |
 | 命令没有弹手机审批 | 先确认手机在线、模式为 `2`、钩子已启用并获信任、该会话实际需要审批。已经由策略允许的操作不会人为制造审批。 |
 | 关了一个窗口仍然在线 | 其他参与联动的 Codex 进程可能仍存在。Mac 退出应用使用 `⌘Q`。操作系统登录恢复的 Codex 也会触发联动。 |
 | 电脑有多套安装 | 按 `check` 返回的原路径核对正在使用的组件。保持同一套配置，避免同时运行两个监听同一端口的服务。 |
+
+0.13.2 起，电脑日志和 `sessions` 诊断会区分会话列表（`index`）、轮次（`history`）和完成记录（`completed`）。`busy` 表示读取时被占用，`access` 表示文件不可用或缺少读取权限，`schema` 表示表或字段不兼容。遇到 `access` 先确认系统用户和 Codex 数据目录，遇到 `schema` 先核对版本。不要删除或改写 Codex 数据库。完成记录暂时读不到时，手机保留原同步位置，恢复后继续补收。
 
 分享排障信息前，去掉设备名、内网地址、用户名、路径、任务标题和凭据。不要上传原始日志、状态库或配对目录。

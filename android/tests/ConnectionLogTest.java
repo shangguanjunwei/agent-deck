@@ -38,6 +38,20 @@ public class ConnectionLogTest {
         assert writes==before;
         assert a.sessionCounts().equals("0/0/0/0");
         assert new ConnectionLog(x->{} ,local,"wifi").sessionCounts().equals(a.sessionCounts());
+        ConnectionLog compact=new ConnectionLog(x->{},"","wifi");
+        ConnectionLog.Poll cp=compact.begin(new JSONObject().put("version",24).put("activeOnly",true),1000);
+        cp.http=200;
+        compact.finish(cp,good(cp.rid).put("totalSessions",31)
+            .put("items",new JSONArray().put(new JSONObject().put("status","run"))),null,1017);
+        assert compact.sessionCounts().equals("1/0/0/31");
+        assert compact.lastResult().equals("ok");
+        ConnectionLog.Poll busy=compact.begin(new JSONObject(),1800);
+        busy.http=503;
+        compact.finish(busy,new JSONObject().put("error","busy"),null,1830);
+        assert compact.lastResult().equals("unavailable");
+        next(compact,3500,true);
+        assert compact.lastResult().equals("ok");
+        assert compact.sessionCounts().equals("0/0/0/0");
         assert ConnectionLog.cause(new ConnectException("ECONNREFUSED"),0).equals("refused");
         assert ConnectionLog.cause(new NoRouteToHostException(),0).equals("route");
         assert ConnectionLog.cause(new SSLHandshakeException("x").initCause(new CertificateException("secret")),0).equals("certificate");
@@ -45,6 +59,7 @@ public class ConnectionLogTest {
         JSONObject body=new JSONObject().put("version",14);
         ConnectionLog.Poll f=a.begin(body,11000);
         a.finish(f,null,new SocketTimeoutException("private-data-not-for-logs"),14200);
+        assert a.lastResult().equals("timeout");
         assert !local.contains("private-data-not-for-logs");
         assert local.contains("last_ok") && local.contains("timeout") && local.contains(f.rid);
         assert !b.view().contains(f.rid) && !b.view().contains("timeout");

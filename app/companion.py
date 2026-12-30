@@ -35,7 +35,7 @@ def main():
         print('运行环境',machine.OS,'Python',sys.version.split()[0])
         print('本地 Codex 数据库', '已找到' if deck.DB.is_file() else '未找到')
         print('局域网地址数量',len(machine.addresses()));return
-    print('Agent Deck 0.13.1    '+machine.OS+'    '+machine.host_name())
+    print('Agent Deck 0.13.2    '+machine.OS+'    '+machine.host_name())
     follow.status()
     dest=Path(os.environ.get('CODEX_HOME',Path.home()/'.codex')).expanduser()/'hooks.json'
     if dest.is_file() and not dest.is_symlink():

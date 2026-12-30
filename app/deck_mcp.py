@@ -26,7 +26,7 @@ def message(r):
     if method=='initialize':
         return dict(protocolVersion=(r.get('params') or {}).get('protocolVersion','2025-06-18'),
                     capabilities={'resources':{},'tools':{}},
-                    serverInfo={'name':'codex-deck-link','version':'0.13.1'})
+                    serverInfo={'name':'codex-deck-link','version':'0.13.2'})
     if method=='ping':return {}
     if method=='tools/list':return {'tools':[]}
     if method=='resources/list':

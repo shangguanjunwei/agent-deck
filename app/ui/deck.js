@@ -5,10 +5,11 @@ if(!app&&secret)history.replaceState(null,'',location.pathname);
 const statusName={failed:'执行失败',reply:'待回复',run:'运行中',done:'已完成',stop:'已中断',ask:'待审批',quiet:'待核实',unknown:'未知'};
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 const now=()=>Math.floor(Date.now()/1000)+offset;
-const fresh=()=>online&&data&&Date.now()-lastFrame<9000&&!document.hidden;
+const fresh=()=>online&&data&&recentFrame(lastFrame)&&!document.hidden;
 let active='home',data=null,busy=false,online=false,offset=0,lastFrame=0,toastTimer;
 let powerReturn='home';
 let runningOnly=true,pairReturn='home',reviewReturn='home';
+let showTrends=!!app&&(!app.showTrends||app.showTrends());
 let page=0,total=1,items=[],cardsKey='',drag=null,upSwipes=[],blockClicks=0,settling=0;
 let current=null,submitting='',armTimer=0,reviewTouch=null;
 let retryState={rounds:0,limit:30,paused:false};
@@ -145,8 +146,12 @@ function sourceLine(el,c){
   ip.textContent=' · '+pc.addr;ip.dir='ltr';
   el.appendChild(name);el.appendChild(ip);
 }
+function recentFrame(at){
+  const age=Date.now()-at;
+  return age>=0&&age<9000;
+}
 function isOnline(frame){
-  return !!(frame&&frame.ok&&Date.now()-frame.at<9000);
+  return !!(frame&&frame.ok&&recentFrame(frame.at));
 }
 function livePC(id){
   if(!id)return fresh();
@@ -165,7 +170,7 @@ function registerFrame(x){
     // Keep the last display only within its original freshness window. An
     // unsuccessful poll never extends that window or keeps a decision live.
     const retrying=x.transient===true&&!x.pair&&isOnline(frame);
-    frames.set(id,Object.assign(frame,{ok:retrying,retrying,pair:!!x.pair,message:x.error||'数据无效'}));
+    frames.set(id,Object.assign(frame,{ok:retrying,retrying,pair:!!x.pair,fault:x.fault,message:x.error||'数据无效'}));
     aggregate();
     if(x.pair&&peers.size===1&&!['pair','manage','computers','pcPicker','forget'].includes(active)){
       pair('请用电脑端的新配对码更新连接。',id);
@@ -178,6 +183,13 @@ function registerFrame(x){
     const item=Object.assign({},c,{id:id+':'+c.id,peer:id,computer:addressName(id)});
     ['start','end','change'].forEach(k=>{if(c[k])item[k]=c[k]+delta;});
     const prior=old.get(item.id);
+    // A partial history read can lose a turn while the desktop remains reachable.
+    // Reuse only its display state, never an old approval or an extended deadline.
+    if(x.historyReady===false&&item.status==='unknown'&&prior&&activeCard(prior)&&
+       (!item.turn||item.turn===prior.turn)&&recentFrame(prior.verifiedAt||frame.at)){
+      return Object.assign(item,{status:'refreshing',turn:prior.turn,start:prior.start,
+        verifiedAt:prior.verifiedAt||frame.at,request:null,additional:[],hints:[],step:''});
+    }
     if(prior&&prior.turn===item.turn&&prior.start&&item.start&&Math.abs(item.start-prior.start)<=1)item.start=prior.start;
     const all=(c.request?[c.request]:[]).concat(c.additional||[]),requests=[];
     const before=prior?[prior.request].concat(prior.additional,prior.hints).filter(Boolean):[];
@@ -225,10 +237,15 @@ function registerFrame(x){
       if(history)history.dirty=true;
     });
   }
-  notices.forEach((n,k)=>{if(k.startsWith(id+':')&&!liveRoutes.has(k)&&k!==submitting)notices.delete(k);});
+  if(x.historyReady!==false)notices.forEach((n,k)=>{
+    if(k.startsWith(id+':')&&!liveRoutes.has(k)&&k!==submitting)notices.delete(k);
+  });
   const version=x.companionVersion||'';
   if(version)p.lastVersion=version;
-  frames.set(id,{items:incoming,metrics:x.metrics,trust:x.trust,relay:x.relay,version,at:Date.now(),ok:true});
+  const at=Date.now();
+  const samples=showTrends?appendSample(frame.samples,x.metrics,at,!frame.ok||frame.retrying):[];
+  frames.set(id,{items:incoming,metrics:x.metrics,samples,refreshMs:x.refreshMs,
+    trust:x.trust,relay:x.relay,version,at,ok:true});
   collectDone(id,x,delta);
   aggregate();
 }
@@ -245,7 +262,7 @@ function aggregate(){
       merged.push(c);
     }
   });
-  const rank={ask:0,reply:1,run:2,quiet:3,done:4,stop:4,failed:4};
+  const rank={ask:0,reply:1,run:2,quiet:3,refreshing:3,done:4,stop:4,failed:4,unknown:5};
   merged.sort((a,b)=>((rank[a.status]||0)-(rank[b.status]||0))||b.change-a.change||a.id.localeCompare(b.id));
   data={items:merged,trust:single.trust,relay:single.relay,liveIDs};
   offset=0;lastFrame=liveIDs.length?Math.max(...liveIDs.map(id=>frames.get(id).at)):0;
@@ -298,8 +315,9 @@ function paintPCs(){
   $('defaultPC').querySelector('span').textContent=defaultPeer?addressName(defaultPeer):'全部在线';
   const rows=Array.from(peers.values()).map(p=>{
     const f=frames.get(p.peerId),state=pcState(p.peerId);
-    const n=isOnline(f)?f.items.filter(c=>c.status==='run').length:0;
-    return [p.peerId,p.label,p.system+'  ·  '+p.addr+(n?'  ·  '+n+' 运行中':''),state,pcVersion(p,f)];
+    const n=isOnline(f)&&!f.retrying?f.items.filter(c=>c.status==='run').length:0;
+    const note=n?n+' 运行中':faultLabel(f);
+    return [p.peerId,p.label,p.system+'  ·  '+p.addr+(note?'  ·  '+note:''),state,pcVersion(p,f)];
   });
   const key=JSON.stringify(rows);
   if(key===showPCKey)return;
@@ -390,17 +408,20 @@ const linkNames={start:'应用启动',resume:'回到前台',pause:'离开前台'
 const netNames={wifi:'Wi-Fi',mobile:'移动网络',ethernet:'有线',vpn:'VPN',other:'其他网络',unknown:'网络未知',none:'无默认网络'};
 const stepNames={connect:'建立连接',write:'发送请求',read:'等候响应',body:'读取响应',decode:'解析响应',tls:'安全连接'};
 const errNames={timeout:'超时',refused:'连接被拒绝',route:'路由不可达',tls:'安全连接失败',certificate:'电脑证书校验失败',
-  auth:'需重新配对',http:'电脑返回错误',invalid:'格式异常',reset:'连接关闭',io:'通信错误'};
+  auth:'需重新配对',http:'电脑返回错误',unavailable:'电脑暂时无法读取会话',invalid:'格式异常',reset:'连接关闭',io:'通信错误'};
+function faultLabel(frame){
+  return frame&&Object.prototype.hasOwnProperty.call(errNames,frame.fault)?errNames[frame.fault]:'';
+}
 const linkSpan=ms=>ms<1000?ms+' 毫秒':ms<60000?(ms/1000).toFixed(1)+' 秒':Math.floor(ms/60000)+' 分 '+Math.floor(ms/1000%60)+' 秒';
 let linkListKey='';
 function paintLink(reset=false){
   const pc=peers.get(managing);
   if(!pc||!app||!app.connectionEvents)return;
   $('logPC').textContent=pc.label+' · '+pc.addr;
-  const box=$('linkRows'),ok=isOnline(frames.get(managing));
+  const box=$('linkRows'),frame=frames.get(managing),ok=isOnline(frame)&&!frame.retrying;
   let log;
   try{log=JSON.parse(app.connectionEvents(managing))}catch(_){log={}}
-  $('logStatus').textContent=(ok?'已连接':'已断开')+'  ·  '+(netNames[log.n]||'网络未知');
+  $('logStatus').textContent=(ok?'已连接':isOnline(frame)?'正在重试':'已断开')+'  ·  '+(netNames[log.n]||'网络未知');
   $('logStatus').className=ok?'good':'warn';
   $('logLast').textContent=log.ok?'最近成功 '+new Date(log.ok).toTimeString().slice(0,8)+'  ·  '+linkSpan(log.ms):'尚无成功记录';
   $('logCount').textContent=log.pending?'待同步 '+log.pending+' 条':'已同步';
@@ -417,7 +438,7 @@ function paintLink(reset=false){
     action.textContent=e.e==='sessions'?'电脑上报会话':linkNames[e.e]||'状态更新';
     if(['stale','failed','slow','stalled'].includes(e.e))action.className='warn';
     if(['recovered','first'].includes(e.e))action.className='good';
-    const info=[netNames[e.n],stepNames[e.s],errNames[e.c],e.h?'HTTP '+e.h:'',
+    const info=[netNames[e.n],stepNames[e.s],e.h===503?errNames.unavailable:errNames[e.c],e.h?'HTTP '+e.h:'',
       e.d!=null?linkSpan(e.d):'',e.a?'失败 '+e.a+' 次':''];
     if(e.e==='sessions'&&/^\d+\/\d+\/\d+\/\d+$/.test(e.counts)){
       const [running,waiting,uncertain,total]=e.counts.split('/');
@@ -444,8 +465,10 @@ function pcInfo(){
   $('pcStatus').textContent=pcState(managing);
   $('pcName').textContent=pc.label;
   $('pcVersion').textContent=pcVersion(pc,f);
-  $('pcInfo').textContent=pc.system+'  ·  '+pc.addr+'  ·  '+(isOnline(f)?
-    (!f.relay?'状态只读':f.trust==='trusted'?'审批钩子已信任':'审批钩子未就绪'):f&&f.pair?'请重新配对':'请检查电脑服务');
+  const status=faultLabel(f)||(isOnline(f)?
+    (f.retrying?'正在重试':!f.relay?'状态只读':f.trust==='trusted'?'审批钩子已信任':'审批钩子未就绪'):
+    f&&f.pair?'请重新配对':'请检查电脑服务');
+  $('pcInfo').textContent=pc.system+'  ·  '+pc.addr+'  ·  '+status;
 }
 function manage(id,reverse=false){
   const p=peers.get(id);if(!p)return computers(true);
@@ -852,7 +875,16 @@ $('powerStatus').onclick=$('openBattery').onclick=openBattery;
 $('scope').onclick=()=>{
   runningOnly=!runningOnly;
   $('scope').setAttribute('aria-checked',String(runningOnly));
-  page=0;paintHome();
+  page=0;paintHome();poll();
+};
+$('trendSwitch').hidden=!(app&&app.peers);
+$('trendSwitch').setAttribute('aria-checked',String(showTrends));
+$('trendSwitch').onclick=()=>{
+  showTrends=!showTrends;
+  $('trendSwitch').setAttribute('aria-checked',String(showTrends));
+  if(app&&app.setShowTrends)app.setShowTrends(showTrends);
+  frames.forEach(f=>{f.samples=showTrends&&isOnline(f)?appendSample([],f.metrics,f.at):[];});
+  paintHome();
 };
 
 function pinState(msg){
@@ -1016,6 +1048,117 @@ function makeCard(c){
   }
   return card;
 }
+// Samples live only in this WebView. A missed interval is a gap in the chart.
+const trendSpan=60000,trendRotation=8000;
+let trendGroup=0,trendChanged=0,trendKey='',trendRotating=false;
+function appendSample(samples,stats,at,gap=false){
+  const rows=(samples||[]).filter(row=>at>=row.at&&at-row.at<=trendSpan);
+  const percent=value=>Number.isFinite(value)?clamp(value,0,100):null;
+  // Coalesce rapid refreshes, including a foreground change and a timer firing together.
+  if(rows.length&&at-rows[rows.length-1].at<900)gap=rows.pop().gap||gap;
+  rows.push({at,cpu:percent(stats&&stats.cpu),ram:percent(stats&&stats.ram),gap});
+  return rows;
+}
+function trendTile(){
+  const tile=document.createElement('section');
+  tile.className='trend';
+  tile.innerHTML='<div class="trendHead"><b dir="auto"></b><span></span></div>'+
+    '<div class="trendSeries"><div><b>CPU</b><span></span></div></div>'+
+    '<div class="trendSeries"><div><b>内存</b><span></span></div></div>'+
+    '<div class="trendAxis"><span>60 秒前</span><i></i><span>现在</span></div>';
+  tile.querySelectorAll('.trendSeries').forEach(row=>{
+    row.insertAdjacentHTML('beforeend',
+      '<svg viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true">'+
+      '<path class="trendGrid" d="M0 30H300 M75 0V60 M150 0V60 M225 0V60"/>'+
+      '<path class="trendArea"/><path class="trendLine"/><path class="trendPoint"/></svg>');
+  });
+  return tile;
+}
+function plotTrend(row,samples,metric,at){
+  let line='',area='',point='',lastX=null,lastTime=0,peak=null;
+  for(const sample of samples){
+    if(sample[metric]==null||sample.at<at-trendSpan||sample.at>at)continue;
+    const x=Math.round(300*(1-(at-sample.at)/trendSpan));
+    const y=Math.round(56-52*sample[metric]/100);
+    peak=Math.max(peak,sample[metric]);
+    if(lastX===null||sample.gap||sample.at-lastTime>6000){
+      if(lastX!==null)area+='V60Z';
+      area+='M'+x+' 60V'+y;
+      line+='M'+x+' '+y+'h0';
+    }else{
+      area+='L'+x+' '+y;
+      line+='L'+x+' '+y;
+    }
+    lastX=x;
+    lastTime=sample.at;
+    point='M'+x+' '+y+'h0';
+  }
+  row.querySelector('.trendLine').setAttribute('d',line);
+  row.querySelector('.trendArea').setAttribute('d',area?area+'V60Z':'');
+  row.querySelector('.trendPoint').setAttribute('d',lastTime===at?point:'');
+  return peak==null?'—':'峰值 '+Math.round(peak)+'%';
+}
+function drawTrend(tile,id){
+  const frame=frames.get(id);
+  const name=addressName(id);
+  if(tile.samples===frame.samples&&tile.name===name&&tile.retrying===frame.retrying)return;
+  tile.samples=frame.samples;
+  tile.name=name;
+  tile.retrying=frame.retrying;
+  tile.querySelector('b').textContent=name;
+  tile.classList.toggle('retrying',!!frame.retrying);
+  const timing=tile.querySelector('.trendHead span');
+  timing.textContent=frame.retrying?'正在重试':Number.isFinite(frame.refreshMs)?
+    '刷新 '+(frame.refreshMs<1000?frame.refreshMs+' ms':linkSpan(frame.refreshMs)):'';
+  const rows=tile.querySelectorAll('.trendSeries'),stats=frame.metrics||{};
+  rows[0].querySelector('span').textContent=plotTrend(rows[0],frame.samples,'cpu',frame.at);
+  const ramPeak=plotTrend(rows[1],frame.samples,'ram',frame.at);
+  rows[1].querySelector('span').textContent=Number.isFinite(stats.used)&&Number.isFinite(stats.total)?
+    stats.used.toFixed(1)+' / '+stats.total+' GB':ramPeak;
+}
+function paintTrends(){
+  const root=$('trends');
+  const slots=3-items.length;
+  const ids=data&&data.liveIDs||[];
+  const eligible=showTrends&&online&&active==='home'&&!document.hidden&&slots>0&&
+    ids.length&&innerWidth>innerHeight&&$('showOtherPCs').hidden;
+  const hosts=eligible?(shownPeer?[shownPeer]:ids):[];
+  trendRotating=hosts.length>slots&&slots>0;
+  const key=JSON.stringify([slots,hosts]);
+  const changed=key!==trendKey;
+  const nowMs=performance.now();
+  if(changed){
+    trendKey=key;trendGroup=0;trendChanged=nowMs;
+    root.textContent='';
+    root.hidden=!hosts.length;
+    root.className='slots'+slots;
+    for(let i=0;i<Math.min(slots,hosts.length);i++)root.appendChild(trendTile());
+  }else if(trendRotating&&nowMs-trendChanged>=trendRotation){
+    trendGroup=(trendGroup+1)%Math.ceil(hosts.length/slots);
+    trendChanged=nowMs;
+  }
+  $('empty').hidden=!!items.length||!!hosts.length;
+  const start=trendGroup*slots;
+  let count=0,min=Infinity;
+  Array.from(root.children).forEach((tile,index)=>{
+    const id=hosts[(start+index)%hosts.length];
+    tile.hidden=!id;
+    if(id){
+      drawTrend(tile,id);
+      count++;
+      min=Math.min(min,tile.samples.length);
+    }
+  });
+  if(app&&app.dashboard){
+    const scope=shownPeer?Array.from(peers.keys()).indexOf(shownPeer)+1:0;
+    const cards=$('cards').querySelectorAll('.card').length;
+    const key=[scope,cards,count,min].join('/');
+    if(key!==paintTrends.stats){
+      paintTrends.stats=key;
+      app.dashboard(scope,cards,count,count?min:0);
+    }
+  }
+}
 // The dashboard uses the same live computers as the session cards and connection count.
 // Reuse the same DOM nodes on refresh so numbers never displace bars or restart animations.
 let metersKey='',meterGroup=0,groupChanged=0;
@@ -1106,11 +1249,8 @@ function paintHome(){
     position(false);
   }else if(page!==old)position(false);
   pendingLabel();
+  paintTrends();
   updateTimers();
-  if(app&&app.dashboard){
-    const scope=shownPeer?Array.from(peers.keys()).indexOf(shownPeer)+1:0;
-    app.dashboard(scope,$('cards').querySelectorAll('.card').length);
-  }
 }
 function updateTimers(){
   if(!online)return;
@@ -1332,7 +1472,7 @@ function storeHistory(id){
   $('recentTitle').textContent=Array.from(historyByPC.values()).some(p=>p.dirty)?'最近完成 · 未保存':'最近完成';
 }
 function historyCursors(){
-  const cursors={};
+  const cursors={activeOnly:runningOnly};
   historyByPC.forEach((h,id)=>{
     // Overlap catches short turns committed just after a poll, including
     // multiple completions sharing the same second.
@@ -2064,6 +2204,11 @@ function tick(){
   if(peers.size){
     let changed=false;
     frames.forEach((f,id)=>{
+      if(f.ok&&f.items)for(const c of f.items){
+        if(c.status==='refreshing'&&c.verifiedAt&&!recentFrame(c.verifiedAt)){
+          c.status='unknown';changed=true;
+        }
+      }
       if(f.ok&&!isOnline(f)){
         f.ok=false;changed=true;
         if(!document.hidden&&app&&app.linkStale)app.linkStale(id);
@@ -2075,7 +2220,7 @@ function tick(){
       metrics(data.liveIDs);
     }
   }
-  if(data&&online&&Date.now()-lastFrame>=9000)offline('数据过期');
+  if(data&&online&&!recentFrame(lastFrame))offline('数据过期');
   if(!online||!data||document.hidden)return;
   if(!submitting&&(current&&!live()||answering&&!validQuestion()))syncReviews();
   // The native per-tap proof expires independently. Re-arm the first step
@@ -2087,6 +2232,7 @@ function tick(){
   if(!current&&!answering&&!finishCurrent&&finishQueue.length)nextFinish();
   if(current)reviewClock();
   if(active==='home'||active==='inbox')pendingLabel();
+  if(active==='home'&&trendRotating&&performance.now()-trendChanged>=trendRotation)paintTrends();
   if(active==='home')updateTimers();
 }
 function receive(type,x){
@@ -2158,6 +2304,7 @@ window.onresize=()=>{
   fitEditor();
   fitFinishName();
   cancelDrag();position(false);
+  paintTrends();
   if(current&&!submitting){
     const wasSecond=!!current.proof||current.rejecting;
     resetProof();current.index=0;current.parts=paginate(current.card.request.text);

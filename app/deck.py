@@ -4,7 +4,7 @@ import ctypes, datetime, hashlib, http.server, ipaddress, json, os, secrets, soc
 import sqlite3, ssl, subprocess, sys, threading, time, contextlib, re
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
-COMPANION_VERSION='0.13.1'
+COMPANION_VERSION='0.13.2'
 
 sys.path.insert(0,str(HERE))
 import questions, native_questions, machine, handoff, connection_log, terminal_link
@@ -88,7 +88,29 @@ def choose_account():
     ANCHOR=accounts[pick][0]
     machine.write_private(KEYS/'anchor',ANCHOR+'\n')
 
+def read_fault(exc):
+    """Classify locally. Never log the SQLite message, SQL, filenames or user data."""
+    if isinstance(exc,(PermissionError,FileNotFoundError)):return 'access'
+    if isinstance(exc,OSError):return 'io'
+    code=getattr(exc,'sqlite_errorcode',0) or 0
+    text=str(exc).lower()
+    if (code&255) in (5,6) or 'locked' in text or 'database is busy' in text:return 'busy'
+    if (code&255) in (3,8,14,23) or 'unable to open database' in text:return 'access'
+    if (code&255)==17 or 'no such' in text or 'schema' in text:return 'schema'
+    if (code&255) in (11,26) or 'malformed' in text or 'not a database' in text:return 'invalid'
+    if (code&255)==10 or 'disk i/o' in text:return 'io'
+    return 'other'
+
 def rows():
+    # A short lock should not fail the whole poll. Keep the account filter on
+    # every attempt and never substitute a stale list from a different account.
+    try:return read_rows()
+    except sqlite3.OperationalError as exc:
+        if read_fault(exc)!='busy':raise
+    time.sleep(.075)
+    return read_rows()
+
+def read_rows():
     other=','.join('?' for _ in visible) or 'NULL'
     with contextlib.closing(connect(DB)) as con:
         return con.execute(f"""select t.id,t.name,substr(t.title,1,54),t.rollout_path,t.updated_at,t.cwd,t.approval_mode
@@ -145,7 +167,8 @@ def inspect(p):
     if (HOME/'sessions') not in path.parents: return {}
     stat=path.stat()
     mark=(stat.st_mtime_ns,stat.st_size)
-    if cache.get(p,(None,))[0]==mark: return cache[p][1]
+    previous=cache.get(p)
+    if previous and previous[0]==mark:return previous[1]
     # Seek backwards only to the last lifecycle marker. Never export transcript contents.
     out={}; end=stat.st_size; tail=b''
     with path.open('rb') as f:
@@ -178,9 +201,31 @@ def history_cursor(value,now):
     # desktop clock moved backwards, so recheck just the recent overlap.
     return max(1,now-60),''
 
-def snapshot(native=False,client_version=None,history_after=None):
+def newer_start(row,info,now):
+    """Cover the short interval between a new local turn and its history index update."""
+    end=info.get('end')
+    if info.get('status') not in ('done','failed','stop') or not end:
+        return None
+    if not row[4] or row[4]<=end or now-row[4]>300:
+        return None
+    try:
+        event=inspect(row[3])
+    except (OSError,TypeError,ValueError):
+        return None
+    if (event.get('status')=='run' and event.get('turn') and event['turn']!=info.get('turn')
+            and end<event.get('start',0)<=now and now-event['start']<=300):
+        return event
+
+def snapshot(native=False,client_version=None,history_after=None,active_only=False,diagnostic=None):
+    reported=set()
+    def note(source,exc):
+        event=source+'_'+read_fault(exc)
+        if diagnostic and event not in reported:
+            reported.add(event)
+            diagnostic(event)
     now=int(time.time());cards=[];records=rows();finished={}
     paged=client_version is not None and client_version>=18
+    active_only=active_only and paged and client_version>=24
     after=history_cursor(history_after,now) if paged else (now-900,'')
     visible_threads={r[0] for r in records}
     with lock:
@@ -193,17 +238,31 @@ def snapshot(native=False,client_version=None,history_after=None):
         try:
             con=stack.enter_context(contextlib.closing(history()))
             con.execute('begin')
-        except sqlite3.Error:con=None
+        except sqlite3.Error as exc:
+            note('history',exc)
+            con=None
         history_ready=con is not None
+        completions_ready=True
         if con and paged:con.create_function('deck_turn',2,lambda i,t:key(i+'/'+str(t)))
         for row in records:
             i,name,title,path,updated,cwd,policy=row
             try:info=turnstate(con,i,native or bool(receipts)) if con else {}
-            except sqlite3.Error:info={};history_ready=False
+            except sqlite3.Error as exc:
+                note('history',exc)
+                info={};history_ready=False
+                # A locked database applies to the transaction. Don't spend the
+                # full SQLite timeout again for every session in the account.
+                if read_fault(exc)=='busy':con=None
             source='turn' if info else 'event'
+            indexed=bool(info)
             if not info:
                 try:info=inspect(path)
                 except (OSError,TypeError):info={}
+            elif (started:=newer_start(row,info,now)):
+                # Report the start while the index catches up. Approval checks
+                # still use the authoritative turn, never a predicted request.
+                info=started
+                source='event'
             st=info.get('status','unknown')
             change=info.get('end') or updated
             if st=='run':
@@ -220,6 +279,7 @@ def snapshot(native=False,client_version=None,history_after=None):
             active=[];hints=[]
             for r in reqs:
                 if r['thread']!=i:continue
+                if source=='event' and indexed:continue
                 view=r['view']
                 if info.get('status')=='unknown' or not info.get('turn'):continue
                 # Native callbacks may belong to an already running parent
@@ -273,17 +333,22 @@ def snapshot(native=False,client_version=None,history_after=None):
             if hints and st in ('run','reply','ask'):
                 if client_version is not None and client_version>=18:card['hints']=hints
                 elif not req and st=='run':card['step']='电脑有提问' if hints[0].get('nativeQuestion') else '已交回电脑'
-            cards.append(card)
+            if not active_only or st not in ('done','stop','failed'):
+                cards.append(card)
             # Preserve short turns that both start and finish within a single polling interval.
-            if paged and con and source=='turn':
-                # Hash ties exactly as on the wire. Each account-visible thread
-                # contributes at most a page, even after months offline.
-                for ident,started,ended in con.execute("""select deck_turn(thread_id,turn_id) as done_id,
-                    started_at, completed_at from thread_turns where thread_id=? and turn_id!=''
-                    and status='completed' and completed_at>=? and (completed_at>? or done_id>?)
-                    order by completed_at,done_id limit ?""",(i,after[0],*after,HISTORY_PAGE+1)):
-                    finished[ident]=dict(id=card['id'],turn=ident,name=clean,start=int(started or 0),end=int(ended))
-            elif con and source=='turn':
+            if paged and con and indexed:
+                # A failed history page must not discard live cards or advance the phone cursor.
+                if not completions_ready:continue
+                try:
+                    for ident,started,ended in con.execute("""select deck_turn(thread_id,turn_id) as done_id,
+                        started_at, completed_at from thread_turns where thread_id=? and turn_id!=''
+                        and status='completed' and completed_at>=? and (completed_at>? or done_id>?)
+                        order by completed_at,done_id limit ?""",(i,after[0],*after,HISTORY_PAGE+1)):
+                        finished[ident]=dict(id=card['id'],turn=ident,name=clean,start=int(started or 0),end=int(ended))
+                except sqlite3.Error as exc:
+                    note('completed',exc)
+                    history_ready=completions_ready=False
+            elif con and indexed:
                 for tid,started,ended in con.execute("""select turn_id,started_at,completed_at
                   from (select turn_id,status,started_at,completed_at from thread_turns where thread_id=?
                   order by rollout_ordinal desc limit 24) where status='completed' and completed_at>=?""",(i,now-900)):
@@ -298,8 +363,10 @@ def snapshot(native=False,client_version=None,history_after=None):
                 computer=device,platform=machine.OS)
     ordered=sorted(finished.values(),key=lambda e:(e['end'],e['turn']))
     if paged:
+        if active_only:
+            result['totalSessions']=len(records)
         result['historyReady']=history_ready
-        result['completed']=ordered[:HISTORY_PAGE]
+        result['completed']=ordered[:HISTORY_PAGE] if history_ready else []
         if history_ready and len(ordered)>HISTORY_PAGE:
             last=result['completed'][-1]
             result['completedNext']=[last['end'],last['turn']]
@@ -590,7 +657,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         finally:
             if not getattr(self,'command',None):self.journal.brief('http_incomplete')
     def send(self,data,status=200,mime='application/json'):
-        b=data if isinstance(data,bytes) else json.dumps(data,ensure_ascii=False).encode()
+        b=data if isinstance(data,bytes) else json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
         try:
             self.send_response(status);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Content-Length',str(len(b)))
             self.send_header('Cache-Control','no-store');self.send_header('X-Frame-Options','DENY');self.send_header('Referrer-Policy','no-referrer')
@@ -655,7 +722,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if self.journal:self.poll_id,ack=self.journal.received(payload,version)
                     result=snapshot(native=bool(self.server.tls and relay and version>=15),
                                     client_version=version if self.server.tls else None,
-                                    history_after=payload.get('historyAfter') if self.server.tls else None)
+                                    history_after=payload.get('historyAfter') if self.server.tls else None,
+                                    active_only=payload.get('activeOnly') is True and bool(self.server.tls),
+                                    diagnostic=self.journal.brief if self.journal else None)
                     if ack:result['linkAck']=self.poll_id
                     ok=self.send(result)
                     return
@@ -669,7 +738,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send({'error':'未能核实送达，请查看原会话'},409)
             self.send({},404)
         except (ValueError,TypeError):self.send({'error':'请检查提交内容'},400)
-        except (sqlite3.Error,OSError):self.send({'error':'无法读取本机 Codex 记录'},503)
+        except (sqlite3.Error,OSError) as exc:
+            if self.path=='/state' and self.journal:self.journal.brief('index_'+read_fault(exc))
+            self.send({'error':'无法读取本机 Codex 记录'},503)
 
 def start(host,port,secure):
     s=Server((host,port),Handler);s.tls=None

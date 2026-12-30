@@ -53,6 +53,7 @@
   </header>
   <div id="viewport" aria-label="会话分页">
     <div id="cards"></div>
+    <div id="trends" aria-label="在线电脑最近一分钟的性能" hidden></div>
     <div id="empty">
       <svg viewBox="0 0 48 48"><rect x="3" y="6" width="42" height="30" rx="6"/><path d="M16 43h16M24 36v7M13 16l5 5-5 5m11 0h9"/></svg>
       <b>正在连接电脑</b><span></span>
@@ -97,6 +98,7 @@
         <button data-skin="black" aria-pressed="false"><span></span>暗黑</button>
       </div>
       <button id="scope" role="switch" aria-checked="true"><span>仅显示运行中和待处理</span><div class="push"></div><span class="switch"></span></button>
+      <button id="trendSwitch" role="switch" aria-checked="true"><span>空位显示性能趋势</span><div class="push"></div><span class="switch"></span></button>
     </div>
     <div class="menu" id="phoneMenu">
       <button id="openSound"><svg><use xlink:href="#bell"/></svg>审批与提问<span id="toneLabel" class="suffix">系统默认</span><svg><use xlink:href="#right"/></svg></button>

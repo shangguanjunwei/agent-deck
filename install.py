@@ -13,7 +13,7 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parent
 MARKER = '.agent-deck-managed'
-VERSION = '0.17.3'
+VERSION = '0.18.0'
 RUNTIME = (
     'approval_window.py ask.py check_hooks.py codex_process.py companion.py connection_log.py '
     'deck.py deck_mcp.py desktop.py follow.py handoff.py install_skill.py link_service.py link_state.py '
@@ -28,7 +28,7 @@ PAYLOAD += [prefix + '-' + platform for prefix in ('Start', 'Pair')
             for platform in ('macOS.command', 'Windows.cmd', 'Linux.sh')]
 PAYLOAD += ['Open-Codex.command', 'Open-Codex.sh', 'Open-Codex.cmd']
 PAYLOAD += ['Codex-Terminal.command', 'Codex-Terminal.sh', 'docs/INSTALL.md', 'docs/ANDROID.md',
-            'docs/images/dashboard.png', 'docs/images/approval.png', 'docs/images/pairing.png']
+            'docs/images/dashboard.png', 'docs/images/trends.png', 'docs/images/approval.png', 'docs/images/pairing.png']
 
 
 def default_directory():
@@ -197,8 +197,13 @@ def session_report(title):
     deck.HOME = Path(cfg['home']).expanduser().resolve()
     deck.DB = deck.HOME / 'state_5.sqlite'
     deck.HISTORY = deck.HOME / 'thread_history_1.sqlite'
-    rows = deck.rows()
-    exported = deck.snapshot(native=False, client_version=23)
+    issues = set()
+    try:
+        rows = deck.rows()
+        exported = deck.snapshot(native=False, client_version=24, diagnostic=issues.add)
+    except (sqlite3.Error, OSError) as exc:
+        code = 'index_' + deck.read_fault(exc)
+        raise ValueError(code + '  ' + deck.connection_log.LABELS[code]) from None
     cards = {c['id']: c for c in exported['items']}
     counts = Counter()
     different = Counter()
@@ -223,6 +228,8 @@ def session_report(title):
                                 same_turn=agrees if turn else None, start=card.get('start'), end=card.get('end')))
     result = dict(account_sessions=len(rows), selected=sum(counts.values()), states=dict(counts),
                   history_ready=exported.get('historyReady'), snapshot_event_differences=dict(different))
+    if issues:
+        result['issues'] = {code: deck.connection_log.LABELS[code] for code in sorted(issues)}
     if title:
         result['matches'] = matches
     print(json.dumps(result, ensure_ascii=False, indent=2))

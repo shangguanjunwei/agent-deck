@@ -183,6 +183,8 @@ class Journal:
         if not ok or status!=200 or ms>=2000:
             self.note('write_failed' if not ok else 'server_error' if status!=200 else 'slow',rid=rid,http=status,ms=ms)
 
+READ_FAULTS={'busy':'数据库正在被占用','access':'文件不可用或无读取权限','schema':'表或字段不兼容',
+             'invalid':'数据库格式异常','io':'本机文件读取失败','other':'本机数据库读取失败'}
 LABELS={'start':'服务启动','stop':'服务停止','first':'收到手机首次刷新',
         'gap':'超过 9 秒未收到手机刷新','resumed':'再次收到手机刷新','monitor_pause':'电脑采样暂停或系统时钟变化',
         'address_present':'原监听地址仍可用','address_unavailable':'无法绑定原局域网地址',
@@ -190,6 +192,9 @@ LABELS={'start':'服务启动','stop':'服务停止','first':'收到手机首次
         'tls_incomplete':'安全连接未完成，核对配对指纹时也会出现','auth_failed':'手机身份验证未通过',
         'http_incomplete':'未收到完整 HTTP 请求','handler_error':'电脑处理请求时发生异常',
         'alive':'电脑服务采样'}
+for source,title in (('index','会话列表'),('history','轮次记录'),('completed','完成历史')):
+    for fault,reason in READ_FAULTS.items():
+        LABELS[source+'_'+fault]=title+' · '+reason
 def when(ts):
     return time.strftime('%m-%d %H:%M:%S',time.localtime(ts/1000)) if ts else '—'
 def describe(row,trace):

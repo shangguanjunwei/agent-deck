@@ -98,6 +98,51 @@ class SessionStatus(unittest.TestCase):
         for c in (None,{},'bad',[-1,''],[True,''],[self.now+70,''],[self.now,'x'],[self.now,None]):
             self.assertEqual(deck.history_cursor(c,self.now),(self.now-60,''))
         self.assertEqual(deck.history_cursor([self.now-1200,''],self.now),(self.now-1200,''))
+
+    def test_busy_index_retries_once_without_changing_the_account_scope(self):
+        locked=sqlite3.OperationalError('database is locked')
+        with patch.object(deck.time,'sleep') as delay,patch.object(deck,'read_rows',side_effect=[locked,['ok']]) as read:
+            self.assertEqual(deck.rows(),['ok'])
+            self.assertEqual(read.call_count,2)
+            delay.assert_called_once()
+        for message,category,calls in [('database is locked','busy',2),('no such column: private','schema',1),
+            ('unable to open database file','access',1),('file is not a database','invalid',1)]:
+            with patch.object(deck.time,'sleep'),patch.object(deck,'read_rows',side_effect=sqlite3.OperationalError(message)) as read:
+                with self.assertRaises(sqlite3.Error) as failed:deck.rows()
+                self.assertEqual(deck.read_fault(failed.exception),category)
+                self.assertEqual(read.call_count,calls)
+
+    def test_busy_history_waits_once_per_database_and_falls_back_to_events(self):
+        records=[(str(n),'Test','',str(self.path),self.now,'/tmp','on-request') for n in range(31)]
+        issues=[]
+        with patch.object(deck,'rows',return_value=records),patch.object(deck,'turnstate',
+              side_effect=sqlite3.OperationalError('database is locked')) as read:
+            result=deck.snapshot(client_version=24,active_only=True,diagnostic=issues.append)
+        self.assertEqual(read.call_count,1)
+        self.assertEqual(issues,['history_busy'])
+        self.assertFalse(result['historyReady'])
+        self.assertEqual(len(result['items']),31)
+        self.assertTrue(all(c['source']=='event' and c['request'] is None for c in result['items']))
+        self.assertEqual(result['completed'],[])
+
+    def test_completion_failure_keeps_current_turn_and_does_not_advance_cursor(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("insert into thread_turns values ('session','older',0,'completed',?,?)",
+                       (self.now-30,self.now-15))
+        real=deck.key
+        def failure(value):
+            if value=='session/older':raise ValueError('never expose this text')
+            return real(value)
+        issues=[]
+        with patch.object(deck,'key',side_effect=failure):
+            result=self.snapshot(1,client_version=24,active_only=True,diagnostic=issues.append)
+        self.assertTrue(issues[0].startswith('completed_'))
+        self.assertIn(issues[0],deck.connection_log.LABELS)
+        self.assertEqual(result['items'][0]['status'],'run')
+        self.assertFalse(result['historyReady'])
+        self.assertEqual(result['completed'],[])
+        self.assertNotIn('completedNext',result)
+        self.assertEqual(len(self.snapshot(1,client_version=24,active_only=True)['completed']),1)
     def test_silent_turn_is_still_running(self):
         for age in (0,299,300,301,427,1800,3600,86400):
             with self.subTest(seconds=age):
@@ -134,5 +179,39 @@ class SessionStatus(unittest.TestCase):
         self.assertEqual(result['items'][0]['status'],'run')
         self.assertEqual(result['items'][0]['turn'],deck.key('session/run-2'))
         self.assertEqual([item['turn'] for item in result['completed']],[deck.key('session/run-1')])
+
+    def test_compact_home_omits_final_cards_only_but_keeps_history(self):
+        with sqlite3.connect(self.db) as db:
+            for n,status in enumerate(('completed','failed','interrupted')):
+                db.execute('insert into thread_turns values (?,?,?,?,?,?)',
+                           ('old'+str(n),'done',1,status,self.now-9,self.now-4))
+        records=[(tid,'Test','','',self.now-4,'/tmp','on-request')
+                 for tid in ['session','old0','old1','old2']]
+        with patch.object(deck,'rows',return_value=records):
+            full=deck.snapshot(client_version=24)
+            active=deck.snapshot(client_version=24,active_only=True)
+            legacy=deck.snapshot(client_version=23,active_only=True)
+        self.assertEqual(active['items'],[full['items'][0]])
+        self.assertEqual(active['items'][0]['status'],'run')
+        self.assertEqual(active['totalSessions'],4)
+        self.assertEqual(active['completed'],full['completed'])
+        self.assertEqual(len(active['completed']),1)
+        self.assertEqual(legacy['items'],full['items'])
+
+    def test_new_start_visible_while_previous_completion_is_still_indexed(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("update thread_turns set status='completed',completed_at=?",(self.now-10,))
+        event={'type':'event_msg','payload':{'type':'task_started','turn_id':'next','started_at':self.now-3}}
+        self.path.write_text(json.dumps(event)+'\n')
+        result=self.snapshot(3,client_version=24,active_only=True)
+        self.assertEqual(result['items'][0]['turn'],deck.key('session/next'))
+        self.assertEqual(result['items'][0]['source'],'event')
+        self.assertEqual(result['items'][0]['status'],'run')
+        self.assertIsNone(result['items'][0]['request'])
+        self.assertEqual(result['completed'][0]['turn'],deck.key('session/run-1'))
+        for turn,start in [('next',self.now-12),('run-1',self.now-1),('future',self.now+3600)]:
+            event['payload'].update(turn_id=turn,started_at=start)
+            self.path.write_text(json.dumps(event)+'\n')
+            self.assertEqual(self.snapshot(1,client_version=24,active_only=True)['items'],[])
 
 if __name__=='__main__':unittest.main()
